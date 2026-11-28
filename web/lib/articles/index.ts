@@ -1,8 +1,12 @@
 import { absoluteUrl, siteName } from "../site.ts";
 import { cameraArticles } from "./camera.ts";
+import { cameraArticlesMore } from "./camera-more.ts";
 import { crossingArticles } from "./crossing.ts";
+import { crossingArticlesMore } from "./crossing-more.ts";
 import { linkArticles } from "./link.ts";
+import { linkArticlesMore } from "./link-more.ts";
 import { robotArticles } from "./robot.ts";
+import { robotArticlesMore } from "./robot-more.ts";
 import type { Article, ClusterId } from "./types.ts";
 
 export type { Article, ClusterId } from "./types.ts";
@@ -30,9 +34,13 @@ export const clusterCopy: Record<ClusterId, { label: string; dek: string }> = {
 
 export const articles: readonly Article[] = [
   ...cameraArticles,
+  ...cameraArticlesMore,
   ...robotArticles,
+  ...robotArticlesMore,
   ...linkArticles,
+  ...linkArticlesMore,
   ...crossingArticles,
+  ...crossingArticlesMore,
 ];
 
 const bySlug = new Map(articles.map((item) => [item.slug, item]));
