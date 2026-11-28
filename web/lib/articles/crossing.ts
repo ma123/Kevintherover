@@ -6,10 +6,10 @@ export const crossingArticles = [
     "point-to-point-for-a-robot",
     "crossing",
     "What point-to-point means for a robot",
-    "Point-to-point means leave one place and arrive at another. Not a loop in the yard. Kevin's points are two villages, about 5 km of fields apart.",
+    "Point-to-point means leave one place and arrive at another. Not a loop in the yard. Kevin's points are two villages, 3.9 km of fields apart.",
     [
       "A lot of robots are demonstrated in a circle. They start where they finish, and the video cuts before the battery does. Point-to-point is ruder. The start and the end are different places, and the machine is in the wrong village if it quits halfway.",
-      "For this project the points are specific. One Slovak village, the next village, fields in between, about 5 km. A person drives. Other people can watch. The homepage is that story. This note only names the shape.",
+      "For this project the points are specific. One Slovak village, the next village, fields in between, 3.9 km. A person drives. Other people can watch. The homepage is that story. This note only names the shape.",
       "The phone reports where it thinks it is. The driver uses the camera. GPS is the progress mark, not the steering wheel. Arriving is a picture of the destination and a pin that agrees, not a pin alone.",
       "Nothing in the software plots a route and follows it. There is no autonomy in the first crossing. Point-to-point here is a job for a driver, with stops that actually stop.",
       "If you build one, pick two points you can walk. Walk them. Then decide whether the robot should. The homepage is one pair of points already chosen.",
@@ -25,7 +25,7 @@ export const crossingArticles = [
       "Mud hides the difference between a soft patch and a hole. The camera sees a dark smear. Sound helps: a sudden quiet from one wheel means it is spinning, not rolling. Stop. Reverse. A stuck throttle digs a grave.",
       "Ditches look low until the plank is the same width as the gap. High-centering on the deck, with both wheels in the air, is a classic end. Clearance matters more than top speed. Larger wheels, a higher deck, and the honesty to go around.",
       "The failsafe will not pull you out. It will only stop you digging. Recovery is a person, or a careful reverse while you can still see.",
-      "The 5 km on the homepage is this surface, not a path in a park. Budget time for going around.",
+      "The 3.9 km on the homepage is this surface, not a path in a park. Budget time for going around.",
     ],
   ),
   article(
@@ -75,7 +75,7 @@ export const crossingArticles = [
     [
       "The sensible order is boring. First the phone as a camera on a shelf, so you know pairing, picture size, and voice. Then the phone on a plank in the workshop, so you know stop. Then the driveway on the SIM, so you know delay. Then a field you can walk out of. Then, maybe, the other village.",
       "Skipping to the village is how you learn about ditches with an audience. The software will stop the wheels. It will not carry the plank home.",
-      "The homepage keeps the promise in one place: about 5 km, Slovak fields, a person driving, people watching. These notes exist so the searches around the platform have somewhere true to land, not so each one retells the trip.",
+      "The homepage keeps the promise in one place: 3.9 km, Slovak fields, a person driving, people watching. These notes exist so the searches around the platform have somewhere true to land, not so each one retells the trip.",
       "When the body can do a kilometre of the real surface without a rescue, the trip is a plan. Until then it is a sentence. Both can be on the site. Only one of them should be believed as a date.",
       "Parked to rolling is a hardware change. Rolling to arriving is a route, a pack, and a day of attention. The phone is ready earlier than the route is.",
     ],

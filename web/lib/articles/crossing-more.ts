@@ -58,7 +58,7 @@ export const crossingArticlesMore = [
     "one-kilometre-is-the-rehearsal",
     "crossing",
     "One kilometre is the rehearsal",
-    "The mission is the long crossing. The rehearsal is one kilometre you can walk in a sulk. Finish that before you talk about five.",
+    "The mission is the long crossing. The rehearsal is one kilometre you can walk in a sulk. Finish that before you talk about 3.9 km.",
     [
       "One kilometre on the real surface, on the SIM, with the real pack, teaches the data, the heat, the grass, and the delay. It also teaches whether your stop still stops after twenty minutes of vibration. A bench test will not.",
       "Turn around at the kilometre even if everything feels fine. Coming back is the other half. A robot that only goes out is a robot you fetch.",

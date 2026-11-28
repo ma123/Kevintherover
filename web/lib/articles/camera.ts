@@ -102,7 +102,7 @@ export const cameraArticles = [
       "Security cameras that work in the dark shine infrared light you cannot see, then use a sensor that can. A phone does not do that. Its night mode, if the old model even has one, is a longer exposure and a lot of smear. A moving person becomes a blur. A still chair might show up.",
       "What works is ordinary light. A hallway bulb, a porch lamp, the screen of a television left on. If you can see the room with your eyes, the phone probably can too. If you cannot, the phone cannot either.",
       "Do not point it at a bright lamp and hope the shadows beside the lamp will reveal themselves. Phones expose for the bright spot and crush the rest. Aim at the place you care about, and light that place.",
-      "Color disappears first. Then detail. Then the picture is noise. There is no setting in this project that turns noise into a face in a field at midnight. The 5 km trip will have the same limit: daylight and dusk, not a military sensor.",
+      "Color disappears first. Then detail. Then the picture is noise. There is no setting in this project that turns noise into a face in a field at midnight. The 3.9 km trip will have the same limit: daylight and dusk, not a military sensor.",
       "If night is the actual job, buy a camera with infrared. Use the phone for the hours when the room is lit.",
     ],
   ),

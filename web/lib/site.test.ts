@@ -5,7 +5,7 @@ import { homeDescription, homeTitle, resolveSiteUrl } from "./site.ts";
 describe("public copy", () => {
   it("keeps the home snippet about the crossing", () => {
     assert.ok(homeTitle.length <= 70);
-    assert.match(homeDescription, /5 km/);
+    assert.match(homeDescription, /3\.9 km/);
     assert.ok(homeDescription.length >= 80);
     assert.ok(homeDescription.length <= 170);
   });

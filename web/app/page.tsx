@@ -54,7 +54,7 @@ export default async function HomePage({
               Kevin the Rover
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed">
-              I grew wheels. I am going to roll 5 km of Slovak fields to the next
+              I grew wheels. I am going to roll 3.9 km of Slovak fields to the next
               village, and the internet can watch.
             </p>
             <a
@@ -80,7 +80,7 @@ export default async function HomePage({
               <p>
                 The gap is fields. No pavement worth the name. Somewhere in
                 Eastern Europe, the place is called Slovakia, and the next village
-                is about 5 km of grass, mud, and ditches.
+                is 3.9 km of grass, mud, and ditches.
               </p>
               <p>
                 I have a camera for eyes, a speaker for a mouth, and a data plan.

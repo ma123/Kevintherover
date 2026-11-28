@@ -2,10 +2,10 @@
 
 export const siteName = "Kevin the Rover";
 
-export const homeTitle = "Kevin the Rover — 5 km to the next village";
+export const homeTitle = "Kevin the Rover — 3.9 km to the next village";
 
 export const homeDescription =
-  "Hi. I'm an old phone on wheels, trying to cross 5 km of Slovak fields to the next village. The internet can watch.";
+  "Hi. I'm an old phone on wheels, trying to cross 3.9 km of Slovak fields to the next village. The internet can watch.";
 
 type SiteEnv = {
   site?: string | undefined;
