@@ -203,8 +203,8 @@ On Vercel, set the Root Directory to `web` and the framework to Next.js. `NEXT_P
 
 Routes:
 
-- `/` is the public landing page. The waitlist posts to `/api/waitlist`.
-- `/point-to-point`, `/phone-camera`, and `/platform` are the three public explanations: a robot that goes from one point to the next, a remote-controlled camera from an old phone, and a simple robot platform. `/robots.txt` and `/sitemap.xml` list those pages and leave `/app`, `/login`, `/dev`, `/api`, and `/auth` out of the index.
+- `/` is the public landing page. The mission stays there: one village to the next. The waitlist posts to `/api/waitlist`.
+- `/articles` and `/articles/<slug>` are the notes under that trip: an old phone as a security camera, the same phone as a mobile robot, and how the link works. `/robots.txt` and `/sitemap.xml` list those pages and leave `/app`, `/login`, `/dev`, `/api`, and `/auth` out of the index.
 - `/login` sends a magic link or starts Google, both with PKCE.
 - `/auth/callback` exchanges the code, then sends the operator to `/app`.
 - `/app` is mission control. It lists that operator's robots, pairs them, and drives the ones that are online. An anonymous session is sent back to `/login` and never sees the page.

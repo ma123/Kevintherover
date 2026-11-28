@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Kevin the Rover, an old phone that drives from one point to the next";
+export const alt = "Kevin the Rover, an old phone crossing 5 km of fields to the next village";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -41,9 +41,9 @@ export default function OpenGraphImage() {
             Kevin the Rover
           </div>
           <div style={{ display: "flex", flexDirection: "column", fontSize: 36, lineHeight: 1.35 }}>
-            <div>From one point to the next.</div>
-            <div>A camera made from an old phone.</div>
-            <div>A simple robot platform.</div>
+            <div>An old phone on wheels.</div>
+            <div>5 km of Slovak fields.</div>
+            <div>The next village.</div>
           </div>
         </div>
       </div>

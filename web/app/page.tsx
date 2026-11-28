@@ -1,16 +1,24 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/JsonLd";
 import { Kevin } from "@/components/Kevin";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { WaitlistForm } from "@/components/WaitlistForm";
-import { homeMetadata } from "@/lib/page-meta";
-import { aspects, faqs, websiteJsonLd } from "@/lib/site";
+import { homeDescription, homeTitle, siteName, websiteJsonLd } from "@/lib/site";
 import { socials } from "@/lib/social";
 import { milestones, type MilestoneStatus } from "@/lib/timeline";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
 
-export const metadata = homeMetadata;
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  openGraph: {
+    title: homeTitle,
+    description: homeDescription,
+    url: "/",
+    siteName,
+  },
+};
 
 const statusLabel: Record<MilestoneStatus, string> = {
   done: "Done",
@@ -47,9 +55,7 @@ export default async function HomePage({
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed">
               I grew wheels. I am going to roll 5 km of Slovak fields to the next
-              village, and the internet can watch. Same machine, three jobs: go
-              from one point to the next, be the camera, and stay simple enough
-              to copy.
+              village, and the internet can watch.
             </p>
             <a
               href="#waitlist"
@@ -87,21 +93,18 @@ export default async function HomePage({
 
         <section className="mx-auto max-w-5xl px-4 py-12 md:py-16">
           <h2 className="font-display text-3xl font-semibold tracking-tight md:text-4xl">
-            What I am
+            Under the trip
           </h2>
-          <p className="mt-3 max-w-2xl text-lg">Three jobs. One phone.</p>
-          <ul className="mt-8 grid gap-4 md:grid-cols-3">
-            {aspects.map((aspect) => (
-              <li key={aspect.path} className="flex flex-col border-2 border-ink p-4">
-                <h3 className="font-display text-2xl font-semibold leading-tight">
-                  <Link href={aspect.path} className="underline decoration-2 underline-offset-4">
-                    {aspect.heading}
-                  </Link>
-                </h3>
-                <p className="mt-3 flex-1 leading-relaxed">{aspect.summary}</p>
-              </li>
-            ))}
-          </ul>
+          <p className="mt-3 max-w-2xl text-lg leading-relaxed">
+            The mission is the crossing. The notes are the platform under it: leave an old
+            Android phone as a camera, or give that same phone wheels.
+          </p>
+          <Link
+            href="/articles"
+            className="mt-6 inline-flex border-2 border-ink px-4 py-3 font-display font-semibold hover:bg-ink hover:text-cream"
+          >
+            Read the articles
+          </Link>
         </section>
 
         <section className="mx-auto max-w-5xl px-4 py-12 md:py-16">
@@ -164,22 +167,6 @@ export default async function HomePage({
                 </li>
               ))}
             </ul>
-          </div>
-        </section>
-
-        <section className="border-b-2 border-ink">
-          <div className="mx-auto max-w-5xl px-4 py-12 md:py-16">
-            <h2 className="font-display text-3xl font-semibold tracking-tight md:text-4xl">
-              Questions
-            </h2>
-            <dl className="mt-8 grid gap-4">
-              {faqs.map((item) => (
-                <div key={item.question} className="border-2 border-ink p-4">
-                  <dt className="font-display text-xl font-semibold leading-tight">{item.question}</dt>
-                  <dd className="mt-2 text-lg leading-relaxed">{item.answer}</dd>
-                </div>
-              ))}
-            </dl>
           </div>
         </section>
 
