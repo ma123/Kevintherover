@@ -1,6 +1,6 @@
 # Setup
 
-Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. The Next.js app, the Android app, and the firmware come in later phases. Nothing in this phase is deployed to Vercel yet. The environment variables below are what that app will read, so you can create them now and leave the web project for Phase 2.
+Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. Phase 2 is the Next.js app in `web/`. The Android app and the firmware come later. Section 6 lists the environment variables, and section 9 says how to run and deploy the site.
 
 Apply the migration once. Then work through the dashboard settings. The local CLI file `supabase/config.toml` does not change the hosted project.
 
@@ -137,7 +137,9 @@ You can create the key now and add the variables when the Vercel project exists.
 
 ## 6. Vercel environment variables
 
-Phase 2 reads these. Set them on the Vercel project, and mirror the same names in `web/.env.local` when that app exists. Never prefix the service role key or the Cloudflare token with `NEXT_PUBLIC_`. Those prefixes ship the value to the browser.
+The web app reads these. Put them in `web/.env.local` for local dev (see `web/.env.example`) and on the Vercel project for deploy. Never prefix the service role key or the Cloudflare token with `NEXT_PUBLIC_`. Those prefixes ship the value to the browser.
+
+If the dashboard shows a publishable key (`sb_publishable_...`) instead of the legacy anon key, paste that value into `NEXT_PUBLIC_SUPABASE_ANON_KEY`. A new secret key can go in `SUPABASE_SERVICE_ROLE_KEY` the same way. The variable names stay as they are.
 
 | Name | Safe in the browser | Where the value comes from |
 | --- | --- | --- |
@@ -182,3 +184,30 @@ supabase/tests/run.sh
 ```
 
 The script creates a throwaway database, applies a small stand-in for Auth and Realtime, applies the migration, and asserts the privileges and the pairing rules. It needs a local Postgres superuser named `postgres`. It does not connect to your hosted project.
+
+## 9. Web app
+
+The site is `web/`. From the repo root, after the values in section 6 are filled in:
+
+```bash
+cd web
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+On Vercel, set the Root Directory to `web` and the framework to Next.js. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are baked in at build time, so set them before the first deploy and redeploy if they change. The service role key and the Cloudflare token are read on the server for each request.
+
+Routes:
+
+- `/` is the public landing page. The waitlist posts to `/api/waitlist`.
+- `/login` sends a magic link or starts Google, both with PKCE.
+- `/auth/callback` exchanges the code, then sends the operator to `/app`.
+- `/app` lists that operator's robots and can claim, rename, and remove them. An anonymous session is sent back to `/login` and never sees the page.
+- `GET /api/ice` requires `Authorization: Bearer <supabase access token>`. It works for an operator and for a robot's anonymous user. With both Cloudflare variables set, it returns short-lived TURN credentials (ttl 86400). With either variable missing, it returns only `stun:stun.cloudflare.com:3478`. If Cloudflare is configured and the call fails, the route returns 502.
+
+The waitlist allows 5 posts per IP address per 10 minutes, counted in memory on each server instance. A hidden `company` field is a honeypot: if it is filled, the route pretends the signup worked and stores nothing. A duplicate email gets an "already on the list" message. Open a magic link in the same browser that requested it, because the PKCE verifier lives in that browser.
+
+`cd web && npm test` checks the email, rate limit, pairing code, and ICE helpers. `npm run build` and `npm run typecheck` check the app.
