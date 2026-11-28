@@ -4,10 +4,17 @@ An old phone on wheels. The phone is the robot's brain (camera, microphone, spea
 
 The flagship story: a low-cost robot named Kevin drives 5 km through fields from one Slovak village to the next, while the internet watches.
 
-## Phase 1
+## Where things are
 
-The Supabase database is in place: robots, the waitlist, pairing functions, and private Realtime channels.
+- `supabase/` is the database: robots, waitlist, pairing, private Realtime channels.
+- `web/` is the Next.js site: landing page, waitlist, login, robot list, and `GET /api/ice`.
+- Setup for both is in [docs/setup.md](docs/setup.md).
 
-Setup is in [docs/setup.md](docs/setup.md). The migration is `supabase/migrations/20261128180000_phase1_robots_and_waitlist.sql`.
+The Android app, mission-control driving, and the motor-board firmware come in later phases.
 
-Later phases add the Next.js mission control, the Android app, and the motor-board firmware. They are not in this tree yet.
+```bash
+cd web
+cp .env.example .env.local
+npm install
+npm run dev
+```
