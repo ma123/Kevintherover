@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+web/.env.local
+android/local.properties
+.DS_Store
+supabase/.branches
+supabase/.temp

@@ -1,0 +1,184 @@
+# Setup
+
+Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. The Next.js app, the Android app, and the firmware come in later phases. Nothing in this phase is deployed to Vercel yet. The environment variables below are what that app will read, so you can create them now and leave the web project for Phase 2.
+
+Apply the migration once. Then work through the dashboard settings. The local CLI file `supabase/config.toml` does not change the hosted project.
+
+## 1. Create the project
+
+1. Create a project at [supabase.com/dashboard](https://supabase.com/dashboard).
+2. Wait until the database is ready.
+3. Open **Project Settings → API** and keep the page open. You will copy the project URL, the anon key, and the service role key into Vercel in step 6. The service role key bypasses row-level security. It stays on the server. It does not go in the browser, the Android app, or git.
+
+## 2. Apply the migration
+
+The file is `supabase/migrations/20261128180000_phase1_robots_and_waitlist.sql`.
+
+Use one of these, not both, or the second run will fail because the tables already exist.
+
+**SQL editor.** Dashboard → **SQL** → New query → paste the file → Run.
+
+**CLI.** Install the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), then from the repo root:
+
+```bash
+supabase link --project-ref <project-ref>
+supabase db push
+```
+
+`<project-ref>` is the id in the project URL, `https://<project-ref>.supabase.co`.
+
+If you already pasted the file in the SQL editor and later want the CLI to know, mark that version applied before pushing:
+
+```bash
+supabase migration repair --status applied 20261128180000
+```
+
+What the migration installs:
+
+- `public.robots` — one row per phone. `device_user_id` is the phone's anonymous Auth user. `owner_id` is the operator, and it stays null until someone claims the robot. The operator can rename (`name` only) and delete. Nobody inserts rows directly.
+- `public.waitlist` — email and an optional source. Case-insensitive unique email. No Data API access at all. The Phase 2 route handler inserts with the service role key.
+- `register_device(p_name text)` — called by the phone. Idempotent per signed-in user. Returns `robot_id`, `pair_code`, and `paired`. The name is saved only the first time, so a rename in mission control survives the phone's next poll. A blank name becomes `Kevin`.
+- `claim_robot(p_code text)` — called by the operator. Sets `owner_id` and clears the code. Anonymous users are rejected.
+- Realtime policies so only that robot's phone and its owner can join `robot:<robot uuid>`.
+
+Pair codes are six characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no I, O, 0, or 1), last 15 minutes, and are replaced when the phone calls `register_device()` after they expire. Claiming deletes the code, so it cannot be reused.
+
+Deleting a robot removes the row. The phone's next `register_device()` creates a new unpaired robot and a new code. Deleting the operator's Auth user clears `owner_id`; the next poll mints a new code.
+
+The Supabase database linter may warn that `waitlist` has row-level security and no policy. That is the lock. Do not add a policy to silence it. `anon` and `authenticated` also have no grants on that table.
+
+`robots` is added to the `supabase_realtime` publication with replica identity full. The phone can listen for claim, rename, and delete on its own row instead of only polling. Row-level security still applies to those events. WebRTC signaling does not use this publication. Signaling is broadcast on the private channel, described in the next step.
+
+## 3. Auth
+
+### Anonymous sign-ins
+
+**Authentication → Sign In / Providers → Anonymous** → enable.
+
+Each phone signs in once, with no email, and keeps that session. That user is still the Postgres role `authenticated`. The migration treats a user as a phone when `auth.users.is_anonymous` is true or the JWT claim `is_anonymous` is true, and `claim_robot` refuses them. Phase 2 also keeps those sessions out of `/app`.
+
+Leave CAPTCHA off for anonymous sign-ins. The phone cannot complete a browser challenge. Supabase already limits anonymous sign-ins to 30 per hour per IP address (`auth.rate_limit.anonymous_users` in `supabase/config.toml` for local; the same control is in the hosted Auth rate limits). A robot signs in once and reuses the session, so the limit only matters when you reinstall the app over and over from one network.
+
+### Email magic link
+
+**Authentication → Sign In / Providers → Email** → enable email provider.
+
+Operators sign in with a magic link. Password login can stay disabled.
+
+### URL configuration
+
+**Authentication → URL Configuration.**
+
+- **Site URL:** the origin operators use. `http://localhost:3000` while you are on your machine. The production Vercel origin, such as `https://kevin.example.com`, when you deploy in Phase 2.
+- **Redirect URLs.** Add each callback exactly. Magic link and Google both return here, and Phase 2 exchanges the code for a session:
+
+  - `http://localhost:3000/auth/callback`
+  - `https://<your-production-host>/auth/callback`
+
+  Preview deployments on Vercel use a different host every time. Add one only if you need those logins to succeed, for example `https://*-<team>.vercel.app/auth/callback`.
+
+### Google
+
+**Authentication → Sign In / Providers → Google** → enable.
+
+In Google Cloud Console, create an OAuth client (Web application). Under **Authorized redirect URIs** add the Supabase callback, not the Next.js app:
+
+```text
+https://<project-ref>.supabase.co/auth/v1/callback
+```
+
+Paste the client id and client secret into the Supabase Google provider form. The secret stays in the dashboard. Do not commit it.
+
+For local `supabase start`, the Google callback is `http://127.0.0.1:54321/auth/v1/callback`. The commented block in `supabase/config.toml` shows the keys. Export `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` in the shell before starting. Leave the block commented until you want Google locally.
+
+## 4. Realtime
+
+This setting is the one that makes the policies real.
+
+Open **Realtime** settings in the dashboard ([the settings reference](https://supabase.com/docs/guides/realtime/settings)) and turn **Allow public access** off.
+
+While it is on, anyone who has the anon key can subscribe to any channel and the policies are skipped. While it is off, every join is checked against `realtime.messages`, and a client that does not set `private: true` is rejected with `PrivateOnly`.
+
+There is no `config.toml` key for this. It is a hosted project setting only. Changing it disconnects current Realtime clients.
+
+The migration allows two things on the topic `robot:<robot uuid>`, and nothing else:
+
+- receive broadcast and presence
+- send broadcast and presence
+
+The caller must be that row's `owner_id` or `device_user_id`. Do not add a policy that lets every authenticated user read `realtime.messages`. Anonymous phone users are authenticated, and a broad policy would let any phone listen to any robot.
+
+Access is cached until the JWT is refreshed. The local config sets `jwt_expiry` to 3600 seconds. Keep the hosted expiry in that range. A multi-day token would keep a removed operator on the channel until it expired.
+
+Channel name, `private: true`, and the signal payloads are the protocol. Phase 3 implements them. The database side is done here.
+
+## 5. Cloudflare Realtime TURN
+
+A phone on LTE is behind carrier-grade NAT. WebRTC video will not connect without a TURN relay. STUN alone is the fallback for an open network, and it is not enough for the drive between villages.
+
+Create a TURN key in the Cloudflare dashboard under **Realtime → TURN**, or with `POST /accounts/{account_id}/calls/turn_keys`. The response gives you a key id and an API token. The API token is a long-term secret. Store the two values as the environment variables in the next step:
+
+- `CLOUDFLARE_TURN_KEY_ID`
+- `CLOUDFLARE_TURN_API_TOKEN`
+
+Phase 2's `GET /api/ice` holds those on the server. It posts `{ "ttl": 86400 }` to:
+
+```text
+https://rtc.live.cloudflare.com/v1/turn/keys/{KEY_ID}/credentials/generate-ice-servers
+```
+
+with `Authorization: Bearer <CLOUDFLARE_TURN_API_TOKEN>`, and returns the `iceServers` array from the response. That array includes STUN plus short-lived TURN credentials. The browser and the phone never see the API token.
+
+If the two variables are unset, the route returns only `stun:stun.cloudflare.com:3478`.
+
+Credential shape and the revoke call are documented by Cloudflare: [Generate credentials](https://developers.cloudflare.com/realtime/turn/generate-credentials/). `ttl` is 86400 seconds (24 hours). A session longer than that needs a refresh. Phase 3 handles refresh.
+
+You can create the key now and add the variables when the Vercel project exists. The mission does not work on LTE until both are set.
+
+## 6. Vercel environment variables
+
+Phase 2 reads these. Set them on the Vercel project, and mirror the same names in `web/.env.local` when that app exists. Never prefix the service role key or the Cloudflare token with `NEXT_PUBLIC_`. Those prefixes ship the value to the browser.
+
+| Name | Safe in the browser | Where the value comes from |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | yes | Project Settings → API → Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Project Settings → API → anon public key |
+| `SUPABASE_SERVICE_ROLE_KEY` | no | Project Settings → API → service_role key |
+| `CLOUDFLARE_TURN_KEY_ID` | no | Cloudflare TURN key id |
+| `CLOUDFLARE_TURN_API_TOKEN` | no | Cloudflare TURN key API token |
+
+The anon key is public by design. Row-level security is what limits it. The service role key can read and write past those policies, including the waitlist. If it leaks, rotate it in the dashboard.
+
+Android, in a later phase, gets `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `WEB_BASE_URL` from `android/local.properties` on the machine that builds the app. It uses the anon key, then an anonymous user token. It never gets the service role key.
+
+## 7. Local stack
+
+`supabase/config.toml` turns on anonymous sign-ins, points Auth at `http://localhost:3000`, and allows `http://localhost:3000/auth/callback`. Magic-link messages show up in the local inbox URL that `supabase start` prints (Inbucket), not in a real mailbox.
+
+```bash
+supabase start
+supabase db reset
+```
+
+`db reset` recreates the local database and runs the migration. It does not touch the hosted project.
+
+Hosted settings that this file cannot set: Google (until you uncomment the block), the production redirect URLs, and Realtime **Allow public access** off.
+
+## 8. How to tell it worked
+
+In the dashboard:
+
+- **Table Editor** shows `robots` and `waitlist`.
+- `waitlist` has RLS on and no policies. Selecting it through the SQL editor still works, because that session is the database owner and bypasses RLS. The Data API cannot read it.
+- **Database → Functions** lists `register_device` and `claim_robot`.
+- **Authentication → Policies** (or the Realtime policies on `realtime.messages`) shows the two robot-participant policies.
+
+`anon` cannot call the functions and cannot read either table. A signed-in phone can register itself and can open only its own `robot:<id>` channel. A signed-in operator can claim a live code, rename, delete, and open that same channel. A signed-in stranger can do none of those.
+
+To replay those checks on a local Postgres, without the Supabase CLI:
+
+```bash
+supabase/tests/run.sh
+```
+
+The script creates a throwaway database, applies a small stand-in for Auth and Realtime, applies the migration, and asserts the privileges and the pairing rules. It needs a local Postgres superuser named `postgres`. It does not connect to your hosted project.
