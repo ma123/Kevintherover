@@ -1,10 +1,24 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { JsonLd } from "@/components/JsonLd";
 import { Kevin } from "@/components/Kevin";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { WaitlistForm } from "@/components/WaitlistForm";
+import { homeDescription, homeTitle, siteName, websiteJsonLd } from "@/lib/site";
 import { socials } from "@/lib/social";
 import { milestones, type MilestoneStatus } from "@/lib/timeline";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  openGraph: {
+    title: homeTitle,
+    description: homeDescription,
+    url: "/",
+    siteName,
+  },
+};
 
 const statusLabel: Record<MilestoneStatus, string> = {
   done: "Done",
@@ -40,7 +54,7 @@ export default async function HomePage({
               Kevin the Rover
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed">
-              I grew wheels. I am going to roll 5 km of Slovak fields to the next
+              I grew wheels. I am going to roll 3.9 km of Slovak fields to the next
               village, and the internet can watch.
             </p>
             <a
@@ -66,7 +80,7 @@ export default async function HomePage({
               <p>
                 The gap is fields. No pavement worth the name. Somewhere in
                 Eastern Europe, the place is called Slovakia, and the next village
-                is about 5 km of grass, mud, and ditches.
+                is 3.9 km of grass, mud, and ditches.
               </p>
               <p>
                 I have a camera for eyes, a speaker for a mouth, and a data plan.
@@ -75,6 +89,22 @@ export default async function HomePage({
               </p>
             </div>
           </div>
+        </section>
+
+        <section className="mx-auto max-w-5xl px-4 py-12 md:py-16">
+          <h2 className="font-display text-3xl font-semibold tracking-tight md:text-4xl">
+            Under the trip
+          </h2>
+          <p className="mt-3 max-w-2xl text-lg leading-relaxed">
+            The mission is the crossing. The notes are the platform under it: leave an old
+            Android phone as a camera, or give that same phone wheels.
+          </p>
+          <Link
+            href="/articles"
+            className="mt-6 inline-flex border-2 border-ink px-4 py-3 font-display font-semibold hover:bg-ink hover:text-cream"
+          >
+            Read the articles
+          </Link>
         </section>
 
         <section className="mx-auto max-w-5xl px-4 py-12 md:py-16">
@@ -150,6 +180,7 @@ export default async function HomePage({
         </section>
       </main>
       <SiteFooter />
+      <JsonLd data={websiteJsonLd()} />
     </div>
   );
 }

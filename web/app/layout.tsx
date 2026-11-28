@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
+import { homeDescription, homeTitle, resolveSiteUrl, siteName } from "@/lib/site";
 import "./globals.css";
 
 const body = Inter({
@@ -13,12 +14,25 @@ const display = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
+  metadataBase: resolveSiteUrl(),
   title: {
-    default: "Kevin the Rover",
-    template: "%s · Kevin the Rover",
+    default: homeTitle,
+    template: `%s · ${siteName}`,
   },
-  description:
-    "Hi. I'm an old phone on wheels, trying to cross 5 km of Slovak fields to the next village.",
+  description: homeDescription,
+  applicationName: siteName,
+  openGraph: {
+    type: "website",
+    siteName,
+    title: homeTitle,
+    description: homeDescription,
+    locale: "en",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: homeTitle,
+    description: homeDescription,
+  },
 };
 
 export default function RootLayout({

@@ -13,16 +13,18 @@ export function SiteHeader({
       <div
         className={`flex items-center justify-between gap-4 px-4 py-3 ${wide ? "" : "mx-auto max-w-5xl"}`}
       >
-        <Link href="/" className="font-display text-lg font-semibold tracking-tight">
+        <Link href="/" className="whitespace-nowrap font-display text-lg font-semibold tracking-tight">
           Kevin the Rover
         </Link>
         {action ?? (
-          <Link
-            href="/login"
-            className="border-2 border-cream px-3 py-1.5 text-sm font-semibold"
-          >
-            Login
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link href="/articles" className="text-sm font-semibold">
+              Articles
+            </Link>
+            <Link href="/login" className="border-2 border-cream px-3 py-1.5 text-sm font-semibold">
+              Login
+            </Link>
+          </div>
         )}
       </div>
     </header>
