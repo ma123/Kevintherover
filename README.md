@@ -9,10 +9,11 @@ The flagship story: a low-cost robot named Kevin drives 5 km through fields from
 - `supabase/` is the database: robots, waitlist, pairing, private Realtime channels.
 - `web/` is the Next.js site: landing page, waitlist, login, mission control, and `GET /api/ice`.
 - `android/` is the phone app: pairing, the face, the call, and the Bluetooth link to the motor board.
+- `firmware/arduino-hm10/` is the Arduino Nano sketch: HM-10, the motor driver, and the 400 ms watchdog.
 - [docs/protocol.md](docs/protocol.md) is the signaling, WebRTC, and motor-board contract.
 - Setup is in [docs/setup.md](docs/setup.md).
 
-`/dev/robot` (dev server only) pretends to be the phone so mission control can be tried without a handset. The motor-board firmware comes in a later phase.
+`/dev/robot` (dev server only) pretends to be the phone so mission control can be tried without a handset.
 
 ```bash
 cd web

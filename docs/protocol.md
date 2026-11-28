@@ -113,7 +113,7 @@ B <mV>       motor battery, 1 Hz  example: B 7600
 
 ## Failsafe
 
-1. The board stops the motors if no command arrives for 400 ms.
+1. The board stops the motors if no command arrives for 400 ms. The Nano sketch is `firmware/arduino-hm10/arduino-hm10.ino`.
 2. The phone writes to the board at 20 Hz. If no drive arrives from the operator for 500 ms, it sends `S`. On data-channel close, ICE failure, or `bye`, it sends `S` immediately.
 3. The browser sends stop to the selected robot on window blur, a hidden tab, joystick release, or gamepad disconnect. Stop also happens on Space. STOP ALL (and Esc) stops every connected robot.
 

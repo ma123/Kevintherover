@@ -1,6 +1,6 @@
 # Setup
 
-Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. The Next.js app in `web/` is the landing page, sign-in, and mission control. The wire protocol is [protocol.md](protocol.md). The Android app and the firmware come later. Section 6 lists the environment variables, and section 9 says how to run and deploy the site.
+Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. The Next.js app in `web/` is the landing page, sign-in, and mission control. The wire protocol is [protocol.md](protocol.md). The Android app is section 11. The Arduino Nano firmware is section 12. Section 6 lists the environment variables, and section 9 says how to run and deploy the site.
 
 Apply the migration once. Then work through the dashboard settings. The local CLI file `supabase/config.toml` does not change the hosted project.
 
@@ -262,4 +262,30 @@ Install `app/build/outputs/apk/debug/app-debug.apk` on the phone (min Android 8)
 
 The face is mint. Sleeping means no operator yet. Happy means the control channel is open. Talking means the operator's voice is coming out of the speaker. Scared means a bump or the motor board went quiet. Tap the face to hide the status line.
 
-Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, and Kevin. The last board address is remembered. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board firmware that stops on its own 400 ms timer is the next phase.
+Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, and Kevin. The last board address is remembered. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board's own 400 ms stop is section 12.
+
+## 12. Arduino Nano firmware
+
+The sketch is `firmware/arduino-hm10/arduino-hm10.ino`. It targets a 5 V Nano (ATmega328P), an HM-10 at 9600 baud on SoftwareSerial, and an L298N. `MOTOR_DRIVER` at the top of the sketch switches the same pins to a TB6612 and holds D12 (STBY) high. Pins, the divider resistors, and the 5 V ADC reference are constants at the top.
+
+| Nano | Connect |
+| --- | --- |
+| D2 | HM-10 TX (3.3 V straight in) |
+| D3 | HM-10 RX through 1 kΩ, with 2 kΩ from that joint to GND |
+| D5, D8, D9 | L298N ENA, IN1, IN2 (left). Remove the ENA jumper. |
+| D6, D10, D11 | L298N ENB, IN3, IN4 (right). Remove the ENB jumper. |
+| A0 | Midpoint of the pack divider. Default 30 kΩ from the pack and 10 kΩ to GND, safe to about 16 V. |
+| GND | HM-10 GND and motor-driver GND |
+
+Power the motors from the pack, not from the Nano 5 V pin. D0 and D1 stay free for USB. A stock HM-10 advertises as HMSoft. Leave it in transparent mode. Do not send AT commands from the sketch.
+
+Positive `D` values drive a wheel forward. If one wheel runs backward, swap its two direction wires.
+
+In Arduino IDE, open the sketch, choose Board "Arduino Nano" and Processor "ATmega328P". Cheap clones often need "ATmega328P (Old Bootloader)" when the upload fails. From a machine with `arduino-cli`:
+
+```bash
+arduino-cli compile --fqbn arduino:avr:nano firmware/arduino-hm10
+arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm10
+```
+
+The second one is the old bootloader. Upload with `arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm10`, using the port the Nano actually enumerates. With no `D` or `S` for 400 ms the motors coast. `B <mV>` goes back to the phone once a second.
