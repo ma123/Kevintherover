@@ -1,0 +1,366 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { SiteHeader } from "@/components/SiteHeader";
+import { RobotVideo } from "@/components/mission/RobotVideo";
+import { loginErrors } from "@/lib/login-errors";
+import {
+  DRIVE_WATCHDOG_MS,
+  TELEMETRY_MS,
+  type CameraFacing,
+  type EventKind,
+  type OperatorCommand,
+  type QualityLevel,
+} from "@/lib/protocol";
+import { fetchIceServers } from "@/lib/rtc/ice-client";
+import { RobotEndpoint } from "@/lib/rtc/RobotEndpoint";
+import { openRobotChannel } from "@/lib/rtc/signaling";
+import { SIM_START, stepPose, type SimPose } from "@/lib/sim-motion";
+import { createSimulatorClient } from "@/lib/supabase/simulator";
+
+type Status = "booting" | "config" | "error" | "code" | "paired";
+
+function headingOf(value: number): number {
+  return ((value % 360) + 360) % 360;
+}
+
+export function Simulator() {
+  const [status, setStatus] = useState<Status>("booting");
+  const [message, setMessage] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [robotId, setRobotId] = useState<string | null>(null);
+  const [link, setLink] = useState<"waiting" | "live">("waiting");
+  const [motors, setMotors] = useState({ l: 0, r: 0, watchdog: false });
+  const [quality, setQuality] = useState<QualityLevel>("thumb");
+  const [facing, setFacing] = useState<CameraFacing>("back");
+  const [micOn, setMicOn] = useState(true);
+  const [preview, setPreview] = useState<MediaStream | null>(null);
+  const clientRef = useRef<ReturnType<typeof createSimulatorClient>>(null);
+  const endpointRef = useRef<RobotEndpoint | null>(null);
+  const previewRef = useRef<MediaStream | null>(null);
+  const motorsRef = useRef({ l: 0, r: 0 });
+  const lastDrive = useRef(0);
+  const facingRef = useRef<CameraFacing>("back");
+  const qualityRef = useRef<QualityLevel>("thumb");
+  const micRef = useRef(true);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const switchRef = useRef<(facing: CameraFacing) => Promise<void>>(async () => undefined);
+
+  useEffect(() => {
+    const supabase = createSimulatorClient();
+    clientRef.current = supabase;
+    if (!supabase) {
+      setStatus("config");
+      return;
+    }
+    const client = supabase;
+    let stopped = false;
+    let timer = 0;
+
+    async function refresh() {
+      const { data, error } = await client.rpc("register_device", { p_name: "Kevin" });
+      if (stopped) return;
+      const row = data?.[0];
+      if (error || !row) {
+        console.error("register_device failed", error);
+        setMessage("I couldn't check in. I'll try again.");
+        return;
+      }
+      setRobotId(row.robot_id);
+      setCode(row.pair_code);
+      setStatus(row.paired ? "paired" : "code");
+    }
+
+    async function boot() {
+      const existing = await client.auth.getSession();
+      if (!existing.data.session) {
+        const { error } = await client.auth.signInAnonymously();
+        if (error) {
+          console.error("anonymous sign-in failed", error);
+          if (!stopped) {
+            setStatus("error");
+            setMessage(
+              "Anonymous sign-in is turned off, or CAPTCHA is on. Leave CAPTCHA off so a phone can sign in.",
+            );
+          }
+          return;
+        }
+      }
+      await refresh();
+      timer = window.setInterval(() => {
+        void refresh();
+      }, 5000);
+    }
+
+    void boot();
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const supabase = clientRef.current;
+    if (status !== "paired" || !robotId || !supabase) return;
+    let stopped = false;
+    const endpoint = new RobotEndpoint({
+      signaling: openRobotChannel(supabase, robotId, {
+        role: "robot",
+        appVersion: "web-simulator",
+      }),
+      iceServers: async () => {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token) throw new Error("The simulator session went missing.");
+        return fetchIceServers(token);
+      },
+      localTracks: async () => {
+        const live = previewRef.current?.getTracks().filter((track) => track.readyState === "live") ?? [];
+        if (live.some((track) => track.kind === "video")) return live;
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { facingMode: facingRef.current === "front" ? "user" : "environment" },
+        });
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = micRef.current;
+        });
+        previewRef.current = stream;
+        setPreview(stream);
+        return stream.getTracks();
+      },
+      onCommand: (command: OperatorCommand) => {
+        if (stopped) return;
+        if (command.t === "drive") {
+          lastDrive.current = Date.now();
+          motorsRef.current = { l: command.l, r: command.r };
+          setMotors({ l: command.l, r: command.r, watchdog: false });
+        } else if (command.t === "stop") {
+          motorsRef.current = { l: 0, r: 0 };
+          setMotors({ l: 0, r: 0, watchdog: false });
+        } else if (command.t === "cam") {
+          void switchRef.current(command.facing);
+        } else if (command.t === "quality") {
+          qualityRef.current = command.level;
+          setQuality(command.level);
+        } else if (command.t === "mic") {
+          micRef.current = command.on;
+          setMicOn(command.on);
+          endpoint.setMicEnabled(command.on);
+        } else if (command.t === "ping") {
+          endpoint.send({ t: "pong", ts: command.ts });
+        }
+      },
+      onAudio: (stream) => {
+        const audio = audioRef.current;
+        if (!audio) return;
+        audio.srcObject = stream;
+        if (stream) void audio.play().catch(() => undefined);
+      },
+      onLink: (next) => {
+        if (!stopped) setLink(next);
+      },
+      onError: (text, error) => {
+        console.error(text, error);
+        if (!stopped) setMessage(text);
+      },
+    });
+    endpointRef.current = endpoint;
+    endpoint.start();
+
+    const watchdog = window.setInterval(() => {
+      const current = motorsRef.current;
+      if (
+        (current.l !== 0 || current.r !== 0) &&
+        Date.now() - lastDrive.current > DRIVE_WATCHDOG_MS
+      ) {
+        motorsRef.current = { l: 0, r: 0 };
+        setMotors({ l: 0, r: 0, watchdog: true });
+      }
+    }, 100);
+
+    const startedAt = Date.now();
+    let pose: SimPose = { ...SIM_START };
+    let lastStep = Date.now();
+    const telemetry = window.setInterval(() => {
+      const now = Date.now();
+      const dt = (now - lastStep) / 1000;
+      lastStep = now;
+      const current = motorsRef.current;
+      pose = stepPose(pose, current.l, current.r, dt);
+      void (async () => {
+        const stats = await endpoint.readVideoStats();
+        const nav = navigator as Navigator & {
+          getBattery?: () => Promise<{ level: number; charging: boolean }>;
+        };
+        let battery = 80;
+        let charging = false;
+        if (nav.getBattery) {
+          try {
+            const pack = await nav.getBattery();
+            battery = Math.round(pack.level * 100);
+            charging = pack.charging;
+          } catch (error) {
+            console.error("battery read failed", error);
+          }
+        }
+        const speed = (Math.abs(current.l + current.r) / 200) * 1.4;
+        endpoint.send({
+          t: "telemetry",
+          ts: now,
+          gps: {
+            lat: pose.lat,
+            lon: pose.lon,
+            alt: 140,
+            acc: 4,
+            speed,
+            bearing: headingOf(pose.headingDeg),
+            sats: 11,
+            fix: true,
+          },
+          motion: {
+            heading: headingOf(pose.headingDeg),
+            pitch: 0,
+            roll: 0,
+            bump: false,
+            flipped: false,
+          },
+          phone: { battery, charging, batteryTempC: 31, thermal: "none" },
+          net: { type: "WIFI", signalDbm: -48, level: 4, operator: "simulator" },
+          env: { lux: 12000, pressureHpa: 1012 },
+          board: { ble: "connected", rssi: -61, profile: "hm10", motorMv: 7600 },
+          media: {
+            cam: facingRef.current,
+            quality: qualityRef.current,
+            mic: micRef.current,
+            rttMs: stats.rttMs,
+            bitrateKbps: stats.bitrateKbps,
+            fps: stats.fps,
+            width: stats.width,
+            height: stats.height,
+            lossPct: stats.lossPct,
+          },
+          uptimeS: Math.round((now - startedAt) / 1000),
+        });
+      })();
+    }, TELEMETRY_MS);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(watchdog);
+      window.clearInterval(telemetry);
+      endpoint.close();
+      endpointRef.current = null;
+      setLink("waiting");
+    };
+  }, [robotId, status]);
+
+  async function switchCamera(next: CameraFacing) {
+    facingRef.current = next;
+    setFacing(next);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: next === "front" ? "user" : "environment" },
+      });
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error("no video track");
+      await endpointRef.current?.replaceVideo(track);
+      const audio = previewRef.current?.getAudioTracks() ?? [];
+      const combined = new MediaStream([...audio, track]);
+      previewRef.current = combined;
+      setPreview(combined);
+    } catch (error) {
+      console.error("camera switch failed", error);
+      setMessage("This browser only has one camera. I'm still using it.");
+    }
+  }
+  switchRef.current = switchCamera;
+
+  function sendEvent(kind: EventKind) {
+    endpointRef.current?.send({ t: "event", kind });
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <SiteHeader
+        action={
+          <Link href="/app" className="border-2 border-cream px-3 py-1.5 text-sm font-semibold">
+            Mission control
+          </Link>
+        }
+      />
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-8">
+        <p className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-field">
+          Dev only
+        </p>
+        <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight">I am the phone.</h1>
+        <p className="mt-3 max-w-xl text-lg">
+          Sign in on mission control in this same browser and type the code. This tab keeps its
+          own robot session, so it will not kick you out.
+        </p>
+        {message ? (
+          <p className="mt-4 border-2 border-ink bg-rust px-3 py-2" role="alert">
+            {message}
+          </p>
+        ) : null}
+        {status === "config" ? (
+          <p className="mt-4 border-2 border-ink bg-cream px-3 py-2" role="status">
+            {loginErrors.config}
+          </p>
+        ) : null}
+        {status === "booting" ? <p className="mt-6 text-lg">Waking up.</p> : null}
+        {status === "code" ? (
+          <section className="mt-6 border-2 border-ink bg-cream p-6">
+            <h2 className="font-display text-2xl font-semibold">Pairing code</h2>
+            <p className="mt-4 text-center font-display text-5xl font-semibold tracking-[0.3em]">
+              {code ?? "······"}
+            </p>
+            <p className="mt-4 text-sm">It lasts 15 minutes. I ask for a new one when it expires.</p>
+          </section>
+        ) : null}
+        {status === "paired" ? (
+          <section className="mt-6 space-y-4">
+            <div className="border-2 border-ink bg-ink">
+              <div className="aspect-video">
+                {preview ? (
+                  <RobotVideo stream={preview} muted className="h-full w-full object-cover" />
+                ) : (
+                  <p className="flex h-full items-center justify-center text-cream">
+                    Camera opens when an operator calls.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="border-2 border-ink bg-cream p-4">
+              <p className="text-sm font-semibold">{link === "live" ? "Operator on the line" : "Waiting for an operator"}</p>
+              <p className="mt-3 font-display text-4xl font-semibold">
+                L {motors.l} · R {motors.r}
+              </p>
+              {motors.watchdog ? (
+                <p className="mt-2 text-sm" role="status">
+                  Motors stopped. No drive command for half a second.
+                </p>
+              ) : null}
+              <p className="mt-3 text-sm">
+                Camera {facing} · {quality} · mic {micOn ? "on" : "off"}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="border-2 border-ink bg-cream px-3 py-2 font-display text-sm font-semibold" onClick={() => sendEvent("bump")}>
+                Simulate bump
+              </button>
+              <button type="button" className="border-2 border-ink bg-cream px-3 py-2 font-display text-sm font-semibold" onClick={() => sendEvent("flipped")}>
+                Simulate flip
+              </button>
+              <button type="button" className="border-2 border-ink bg-cream px-3 py-2 font-display text-sm font-semibold" onClick={() => sendEvent("ble_lost")}>
+                Simulate BLE lost
+              </button>
+            </div>
+          </section>
+        ) : null}
+        <audio ref={audioRef} autoPlay className="hidden" />
+      </main>
+    </div>
+  );
+}

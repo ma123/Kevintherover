@@ -38,6 +38,11 @@ footer :focus-visible {
   outline-color: var(--color-sun);
 }
 
+.kevin-marker.leaflet-div-icon {
+  background: transparent;
+  border: 0;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

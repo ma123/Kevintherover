@@ -1,0 +1,389 @@
+/**
+ * Shared wire types for signaling, the control data channel, and telemetry.
+ * docs/protocol.md is the written spec. Android will mirror these shapes later.
+ */
+
+export const SIGNAL_EVENT = "signal";
+
+export const DATA_CHANNEL = {
+  label: "control",
+  ordered: false,
+  maxRetransmits: 0,
+} as const;
+
+export const DRIVE_HZ = 20;
+export const TELEMETRY_MS = 1000;
+export const DRIVE_WATCHDOG_MS = 500;
+export const BOARD_WATCHDOG_MS = 400;
+
+export const QUALITY = {
+  thumb: { width: 320, height: 240, frameRate: 10, maxBitrate: 150_000 },
+  full: { width: 1280, height: 720, frameRate: 30, maxBitrate: 1_500_000 },
+  fullFallback: { width: 640, height: 480, frameRate: 24, maxBitrate: 1_500_000 },
+} as const;
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export type SignalRole = "operator" | "robot";
+export type CameraFacing = "front" | "back";
+export type QualityLevel = "thumb" | "full";
+export type BleState = "connected" | "scanning" | "off";
+export type BleProfile = "hm10" | "nus";
+export type ThermalStatus = "none" | "light" | "moderate" | "severe";
+export type NetworkType = "LTE" | "5G" | "WIFI" | "NONE";
+export type EventKind = "bump" | "flipped" | "ble_lost" | "ble_ok" | "low_battery";
+
+export type SignalMessage =
+  | { type: "offer"; session: string; sdp: string }
+  | { type: "answer"; session: string; sdp: string }
+  | {
+      type: "candidate";
+      session: string;
+      from: SignalRole;
+      candidate: string;
+      sdpMid: string | null;
+      sdpMLineIndex: number | null;
+    }
+  | { type: "bye"; session: string };
+
+export type PresenceTrack =
+  | { role: "robot"; appVersion: string }
+  | { role: "operator" };
+
+export type DriveCommand = { t: "drive"; l: number; r: number };
+export type StopCommand = { t: "stop" };
+export type CamCommand = { t: "cam"; facing: CameraFacing };
+export type QualityCommand = { t: "quality"; level: QualityLevel };
+export type MicCommand = { t: "mic"; on: boolean };
+export type PingCommand = { t: "ping"; ts: number };
+
+export type OperatorCommand =
+  | DriveCommand
+  | StopCommand
+  | CamCommand
+  | QualityCommand
+  | MicCommand
+  | PingCommand;
+
+export type GpsFix = {
+  lat: number;
+  lon: number;
+  alt: number;
+  acc: number;
+  speed: number;
+  bearing: number;
+  sats: number;
+  fix: boolean;
+};
+
+export type MotionSample = {
+  heading: number;
+  pitch: number;
+  roll: number;
+  bump: boolean;
+  flipped: boolean;
+};
+
+export type PhoneSample = {
+  battery: number;
+  charging: boolean;
+  batteryTempC: number;
+  thermal: ThermalStatus;
+};
+
+export type NetSample = {
+  type: NetworkType;
+  signalDbm: number;
+  level: number;
+  operator: string;
+};
+
+export type EnvSample = { lux: number; pressureHpa: number };
+
+export type BoardSample = {
+  ble: BleState;
+  rssi: number;
+  profile: BleProfile;
+  motorMv: number;
+};
+
+export type MediaSample = {
+  cam: CameraFacing;
+  quality: QualityLevel;
+  mic: boolean;
+  rttMs: number;
+  bitrateKbps: number;
+  fps: number;
+  width: number;
+  height: number;
+  lossPct: number;
+};
+
+export type TelemetryMessage = {
+  t: "telemetry";
+  ts: number;
+  gps?: GpsFix;
+  motion?: MotionSample;
+  phone?: PhoneSample;
+  net?: NetSample;
+  env?: EnvSample;
+  board?: BoardSample;
+  media?: MediaSample;
+  uptimeS?: number;
+};
+
+export type PongMessage = { t: "pong"; ts: number };
+export type EventMessage = { t: "event"; kind: EventKind };
+export type RobotMessage = TelemetryMessage | PongMessage | EventMessage;
+
+export function robotChannelTopic(robotId: string): string {
+  return `robot:${robotId}`;
+}
+
+export function clampDrive(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-100, Math.min(100, Math.round(value)));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function num(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function bool(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  if (typeof value !== "string") return null;
+  return (allowed as readonly string[]).includes(value) ? (value as T) : null;
+}
+
+function sessionOf(value: unknown): string | null {
+  return typeof value === "string" && UUID.test(value) ? value : null;
+}
+
+export function parseSignal(value: unknown): SignalMessage | null {
+  if (!isRecord(value)) return null;
+  const session = sessionOf(value.session);
+  if (!session) return null;
+  if (value.type === "offer" || value.type === "answer") {
+    const sdp = text(value.sdp);
+    if (!sdp) return null;
+    return value.type === "offer"
+      ? { type: "offer", session, sdp }
+      : { type: "answer", session, sdp };
+  }
+  if (value.type === "bye") return { type: "bye", session };
+  if (value.type === "candidate") {
+    const from = oneOf(value.from, ["operator", "robot"] as const);
+    const candidate = text(value.candidate);
+    if (!from || candidate === null) return null;
+    const sdpMid = value.sdpMid === null ? null : text(value.sdpMid);
+    const line = value.sdpMLineIndex === null ? null : num(value.sdpMLineIndex);
+    if (value.sdpMid !== null && sdpMid === null) return null;
+    if (value.sdpMLineIndex !== null && line === null) return null;
+    return {
+      type: "candidate",
+      session,
+      from,
+      candidate,
+      sdpMid,
+      sdpMLineIndex: line,
+    };
+  }
+  return null;
+}
+
+export function parseOperatorCommand(value: unknown): OperatorCommand | null {
+  if (!isRecord(value)) return null;
+  if (value.t === "stop") return { t: "stop" };
+  if (value.t === "drive") {
+    const l = num(value.l);
+    const r = num(value.r);
+    if (l === null || r === null) return null;
+    return { t: "drive", l: clampDrive(l), r: clampDrive(r) };
+  }
+  if (value.t === "cam") {
+    const facing = oneOf(value.facing, ["front", "back"] as const);
+    return facing ? { t: "cam", facing } : null;
+  }
+  if (value.t === "quality") {
+    const level = oneOf(value.level, ["thumb", "full"] as const);
+    return level ? { t: "quality", level } : null;
+  }
+  if (value.t === "mic") {
+    const on = bool(value.on);
+    return on === null ? null : { t: "mic", on };
+  }
+  if (value.t === "ping") {
+    const ts = num(value.ts);
+    return ts === null ? null : { t: "ping", ts };
+  }
+  return null;
+}
+
+function gpsOf(value: unknown): GpsFix | undefined {
+  if (!isRecord(value)) return undefined;
+  const lat = num(value.lat);
+  const lon = num(value.lon);
+  const alt = num(value.alt);
+  const acc = num(value.acc);
+  const speed = num(value.speed);
+  const bearing = num(value.bearing);
+  const sats = num(value.sats);
+  const fix = bool(value.fix);
+  if (
+    lat === null ||
+    lon === null ||
+    alt === null ||
+    acc === null ||
+    speed === null ||
+    bearing === null ||
+    sats === null ||
+    fix === null
+  ) {
+    return undefined;
+  }
+  return { lat, lon, alt, acc, speed, bearing, sats, fix };
+}
+
+function motionOf(value: unknown): MotionSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const heading = num(value.heading);
+  const pitch = num(value.pitch);
+  const roll = num(value.roll);
+  const bump = bool(value.bump);
+  const flipped = bool(value.flipped);
+  if (heading === null || pitch === null || roll === null || bump === null || flipped === null) {
+    return undefined;
+  }
+  return { heading, pitch, roll, bump, flipped };
+}
+
+function phoneOf(value: unknown): PhoneSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const battery = num(value.battery);
+  const charging = bool(value.charging);
+  const batteryTempC = num(value.batteryTempC);
+  const thermal = oneOf(value.thermal, ["none", "light", "moderate", "severe"] as const);
+  if (battery === null || charging === null || batteryTempC === null || !thermal) return undefined;
+  return { battery, charging, batteryTempC, thermal };
+}
+
+function netOf(value: unknown): NetSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const type = oneOf(value.type, ["LTE", "5G", "WIFI", "NONE"] as const);
+  const signalDbm = num(value.signalDbm);
+  const level = num(value.level);
+  const operator = text(value.operator);
+  if (!type || signalDbm === null || level === null || operator === null) return undefined;
+  return { type, signalDbm, level, operator };
+}
+
+function envOf(value: unknown): EnvSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const lux = num(value.lux);
+  const pressureHpa = num(value.pressureHpa);
+  if (lux === null || pressureHpa === null) return undefined;
+  return { lux, pressureHpa };
+}
+
+function boardOf(value: unknown): BoardSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const ble = oneOf(value.ble, ["connected", "scanning", "off"] as const);
+  const rssi = num(value.rssi);
+  const profile = oneOf(value.profile, ["hm10", "nus"] as const);
+  const motorMv = num(value.motorMv);
+  if (!ble || rssi === null || !profile || motorMv === null) return undefined;
+  return { ble, rssi, profile, motorMv };
+}
+
+function mediaOf(value: unknown): MediaSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const cam = oneOf(value.cam, ["front", "back"] as const);
+  const quality = oneOf(value.quality, ["thumb", "full"] as const);
+  const mic = bool(value.mic);
+  const rttMs = num(value.rttMs);
+  const bitrateKbps = num(value.bitrateKbps);
+  const fps = num(value.fps);
+  const width = num(value.width);
+  const height = num(value.height);
+  const lossPct = num(value.lossPct);
+  if (
+    !cam ||
+    !quality ||
+    mic === null ||
+    rttMs === null ||
+    bitrateKbps === null ||
+    fps === null ||
+    width === null ||
+    height === null ||
+    lossPct === null
+  ) {
+    return undefined;
+  }
+  return { cam, quality, mic, rttMs, bitrateKbps, fps, width, height, lossPct };
+}
+
+export function parseRobotMessage(value: unknown): RobotMessage | null {
+  if (!isRecord(value)) return null;
+  if (value.t === "pong") {
+    const ts = num(value.ts);
+    return ts === null ? null : { t: "pong", ts };
+  }
+  if (value.t === "event") {
+    const kind = oneOf(value.kind, [
+      "bump",
+      "flipped",
+      "ble_lost",
+      "ble_ok",
+      "low_battery",
+    ] as const);
+    return kind ? { t: "event", kind } : null;
+  }
+  if (value.t !== "telemetry") return null;
+  const ts = num(value.ts);
+  if (ts === null) return null;
+  const message: TelemetryMessage = { t: "telemetry", ts };
+  const gps = gpsOf(value.gps);
+  const motion = motionOf(value.motion);
+  const phone = phoneOf(value.phone);
+  const net = netOf(value.net);
+  const env = envOf(value.env);
+  const board = boardOf(value.board);
+  const media = mediaOf(value.media);
+  const uptimeS = num(value.uptimeS);
+  if (gps) message.gps = gps;
+  if (motion) message.motion = motion;
+  if (phone) message.phone = phone;
+  if (net) message.net = net;
+  if (env) message.env = env;
+  if (board) message.board = board;
+  if (media) message.media = media;
+  if (uptimeS !== null && value.uptimeS !== undefined) message.uptimeS = uptimeS;
+  return message;
+}
+
+export function eventCopy(kind: EventKind): string {
+  switch (kind) {
+    case "bump":
+      return "That was a bump.";
+    case "flipped":
+      return "I think I'm upside down.";
+    case "ble_lost":
+      return "The motor board went quiet.";
+    case "ble_ok":
+      return "The motor board is back.";
+    case "low_battery":
+      return "Battery is getting low.";
+  }
+}

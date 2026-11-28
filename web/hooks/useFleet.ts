@@ -1,0 +1,89 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DriveCommandValue } from "@/lib/drive";
+import type { Database } from "@/lib/database";
+import type { IceServer } from "@/lib/ice";
+import type { CameraFacing } from "@/lib/protocol";
+import { fetchIceServers } from "@/lib/rtc/ice-client";
+import { FleetManager } from "@/lib/rtc/FleetManager";
+import { openRobotChannel } from "@/lib/rtc/signaling";
+import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
+import { createClient } from "@/lib/supabase/client";
+
+const ICE_TTL_MS = 10 * 60 * 1000;
+
+async function loadIce(supabase: SupabaseClient<Database>, cache: { at: number; servers: IceServer[] } | null) {
+  if (cache && Date.now() - cache.at < ICE_TTL_MS) return cache;
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error("Sign in again. The session went missing.");
+  return { at: Date.now(), servers: await fetchIceServers(token) };
+}
+
+export function useFleet(robotIds: string[]) {
+  const [snapshots, setSnapshots] = useState<ReadonlyMap<string, ConnectionSnapshot>>(new Map());
+  const [banner, setBanner] = useState<string | null>(null);
+  const managerRef = useRef<FleetManager | null>(null);
+  const idsKey = robotIds.join(",");
+  const idsRef = useRef(idsKey);
+  idsRef.current = idsKey;
+
+  useEffect(() => {
+    const supabase = createClient();
+    let cache: { at: number; servers: IceServer[] } | null = null;
+    const manager = new FleetManager({
+      signaling: (robotId) => openRobotChannel(supabase, robotId, { role: "operator" }),
+      iceServers: async () => {
+        cache = await loadIce(supabase, cache);
+        return cache.servers;
+      },
+      onError: (message, error) => {
+        console.error(message, error);
+        setBanner(message);
+      },
+    });
+    managerRef.current = manager;
+    manager.setRoster(idsRef.current ? idsRef.current.split(",") : []);
+    const unsubscribe = manager.subscribe(setSnapshots);
+    return () => {
+      unsubscribe();
+      manager.close();
+      managerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    managerRef.current?.setRoster(idsKey ? idsKey.split(",") : []);
+  }, [idsKey]);
+
+  return {
+    snapshots,
+    banner,
+    select(id: string | null) {
+      managerRef.current?.select(id);
+    },
+    drive(value: DriveCommandValue) {
+      managerRef.current?.drive(value.l, value.r);
+    },
+    stopSelected() {
+      managerRef.current?.stopSelected();
+    },
+    stopAll() {
+      managerRef.current?.stopAll();
+    },
+    setHear(on: boolean) {
+      managerRef.current?.setHear(on);
+    },
+    setFacing(facing: CameraFacing) {
+      managerRef.current?.setFacing(facing);
+    },
+    async attachMic(track: MediaStreamTrack | null) {
+      await managerRef.current?.attachMic(track);
+    },
+    setPtt(on: boolean) {
+      managerRef.current?.setPtt(on);
+    },
+  };
+}

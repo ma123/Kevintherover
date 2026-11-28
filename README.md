@@ -7,10 +7,11 @@ The flagship story: a low-cost robot named Kevin drives 5 km through fields from
 ## Where things are
 
 - `supabase/` is the database: robots, waitlist, pairing, private Realtime channels.
-- `web/` is the Next.js site: landing page, waitlist, login, robot list, and `GET /api/ice`.
-- Setup for both is in [docs/setup.md](docs/setup.md).
+- `web/` is the Next.js site: landing page, waitlist, login, mission control, and `GET /api/ice`.
+- [docs/protocol.md](docs/protocol.md) is the signaling, WebRTC, and motor-board contract.
+- Setup is in [docs/setup.md](docs/setup.md).
 
-The Android app, mission-control driving, and the motor-board firmware come in later phases.
+`/dev/robot` (dev server only) pretends to be the phone so mission control can be tried before the Android app exists. The Android app and the motor-board firmware come in later phases.
 
 ```bash
 cd web

@@ -1,6 +1,6 @@
 # Setup
 
-Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. Phase 2 is the Next.js app in `web/`. The Android app and the firmware come later. Section 6 lists the environment variables, and section 9 says how to run and deploy the site.
+Phase 1 is the Supabase project: the database, Auth, and private Realtime channels. The Next.js app in `web/` is the landing page, sign-in, and mission control. The wire protocol is [protocol.md](protocol.md). The Android app and the firmware come later. Section 6 lists the environment variables, and section 9 says how to run and deploy the site.
 
 Apply the migration once. Then work through the dashboard settings. The local CLI file `supabase/config.toml` does not change the hosted project.
 
@@ -205,9 +205,22 @@ Routes:
 - `/` is the public landing page. The waitlist posts to `/api/waitlist`.
 - `/login` sends a magic link or starts Google, both with PKCE.
 - `/auth/callback` exchanges the code, then sends the operator to `/app`.
-- `/app` lists that operator's robots and can claim, rename, and remove them. An anonymous session is sent back to `/login` and never sees the page.
+- `/app` is mission control. It lists that operator's robots, pairs them, and drives the ones that are online. An anonymous session is sent back to `/login` and never sees the page.
 - `GET /api/ice` requires `Authorization: Bearer <supabase access token>`. It works for an operator and for a robot's anonymous user. With both Cloudflare variables set, it returns short-lived TURN credentials (ttl 86400). With either variable missing, it returns only `stun:stun.cloudflare.com:3478`. If Cloudflare is configured and the call fails, the route returns 502.
+- `/dev/robot` exists only in `next dev`. It is a second browser tab that pretends to be the phone.
 
 The waitlist allows 5 posts per IP address per 10 minutes, counted in memory on each server instance. A hidden `company` field is a honeypot: if it is filled, the route pretends the signup worked and stores nothing. A duplicate email gets an "already on the list" message. Open a magic link in the same browser that requested it, because the PKCE verifier lives in that browser.
 
-`cd web && npm test` checks the email, rate limit, pairing code, and ICE helpers. `npm run build` and `npm run typecheck` check the app.
+`cd web && npm test` checks the email, rate limit, pairing code, ICE, protocol, and drive helpers. `npm run build` and `npm run typecheck` check the app.
+
+## 10. Try a call before the phone exists
+
+Anonymous sign-ins have to be on, and CAPTCHA has to be off. Then:
+
+1. `cd web && npm run dev` and open `http://localhost:3000`.
+2. Sign in and stay on `/app`.
+3. Open `http://localhost:3000/dev/robot` in the same browser. Allow the camera. The simulator keeps its own session, so it does not replace your login.
+4. Type the 6-character code into Add robot.
+5. Click the robot. The picture starts small, then jumps to the stage. WASD drives, Shift boosts, Space stops, Esc stops everything. Hold T, or hold the talk button, the first time you want to speak. Unmute Kevin to hear the phone.
+
+On localhost the two tabs can usually connect without TURN. The map uses OpenStreetMap tiles, so the browser has to be allowed to load `tile.openstreetmap.org`. The simulator's position is invented, starting in western Slovakia, and it moves when you drive. Nothing it reports is stored in the database.

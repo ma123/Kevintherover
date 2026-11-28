@@ -1,0 +1,165 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { commandFromInput, stickFromPad, type DriveCommandValue, type Stick } from "@/lib/drive";
+import { DRIVE_HZ } from "@/lib/protocol";
+
+type DriveHandlers = {
+  onDrive: (value: DriveCommandValue) => void;
+  onStop: () => void;
+  onStopAll: () => void;
+  limitPct: number;
+  stick: Stick | null;
+};
+
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
+}
+
+const KEY_FIELD = {
+  w: "forward",
+  arrowup: "forward",
+  s: "back",
+  arrowdown: "back",
+  a: "left",
+  arrowleft: "left",
+  d: "right",
+  arrowright: "right",
+} as const;
+
+/** 20 Hz drive loop. Blur, a hidden tab, Space, and a lost gamepad all stop the robot. */
+export function useDriveInput(handlers: DriveHandlers): void {
+  const latest = useRef(handlers);
+  latest.current = handlers;
+
+  useEffect(() => {
+    const keys = {
+      forward: false,
+      back: false,
+      left: false,
+      right: false,
+      boost: false,
+    };
+    let suppressed = false;
+    let moving = false;
+    let padLost = false;
+
+    function stopNow() {
+      if (!moving) return;
+      moving = false;
+      latest.current.onStop();
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        keys.forward = false;
+        keys.back = false;
+        keys.left = false;
+        keys.right = false;
+        moving = false;
+        latest.current.onStopAll();
+        return;
+      }
+      if (isTyping(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === " " || key.startsWith("arrow") || key in { w: 1, a: 1, s: 1, d: 1 }) {
+        event.preventDefault();
+      }
+      if (key === " ") {
+        keys.forward = false;
+        keys.back = false;
+        keys.left = false;
+        keys.right = false;
+        moving = false;
+        latest.current.onStop();
+        return;
+      }
+      if (key === "shift") keys.boost = true;
+      const field = KEY_FIELD[key as keyof typeof KEY_FIELD];
+      if (field) keys[field] = true;
+    }
+
+    function onKeyUp(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      if (key === "shift") keys.boost = false;
+      const field = KEY_FIELD[key as keyof typeof KEY_FIELD];
+      if (field) keys[field] = false;
+    }
+
+    function suppress() {
+      suppressed = true;
+      keys.forward = false;
+      keys.back = false;
+      keys.left = false;
+      keys.right = false;
+      keys.boost = false;
+      stopNow();
+    }
+
+    function resume() {
+      suppressed = false;
+    }
+
+    function onVisibility() {
+      if (document.hidden) suppress();
+      else resume();
+    }
+
+    const timer = window.setInterval(() => {
+      if (padLost) {
+        padLost = false;
+        stopNow();
+        return;
+      }
+      const pads = navigator.getGamepads?.() ?? [];
+      let stick = latest.current.stick;
+      let buttonStop = false;
+      for (const pad of pads) {
+        if (!pad) continue;
+        const read = stickFromPad(pad);
+        if (read.stop) buttonStop = true;
+        if (read.stick) stick = read.stick;
+      }
+      if (buttonStop || suppressed || document.hidden) {
+        stopNow();
+        return;
+      }
+      const command = commandFromInput({
+        ...keys,
+        stick,
+        limitPct: latest.current.limitPct,
+        suppressed: false,
+      });
+      if (command === "stop") {
+        stopNow();
+        return;
+      }
+      moving = true;
+      latest.current.onDrive(command);
+    }, 1000 / DRIVE_HZ);
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", suppress);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", onVisibility);
+    function onPadLost() {
+      padLost = true;
+    }
+
+    window.addEventListener("gamepaddisconnected", onPadLost);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", suppress);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("gamepaddisconnected", onPadLost);
+    };
+  }, []);
+}

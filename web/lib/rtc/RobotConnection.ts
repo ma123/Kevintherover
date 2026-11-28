@@ -1,0 +1,361 @@
+import { nextBackoffMs } from "@/lib/drive";
+import type { IceServer } from "@/lib/ice";
+import {
+  DATA_CHANNEL,
+  parseRobotMessage,
+  type CameraFacing,
+  type OperatorCommand,
+  type QualityLevel,
+  type SignalMessage,
+} from "@/lib/protocol";
+import { CandidateBuffer } from "@/lib/rtc/candidates";
+import type { SignalingPort } from "@/lib/rtc/port";
+import { emptySnapshot, type ConnectionSnapshot } from "@/lib/rtc/snapshot";
+
+type Listener = (snapshot: ConnectionSnapshot) => void;
+
+/**
+ * One operator-side call. The operator is always the offerer.
+ * Remote ICE candidates wait until the answer is applied.
+ */
+export class RobotConnection {
+  private snapshot: ConnectionSnapshot;
+  private readonly listeners = new Set<Listener>();
+  private readonly candidates = new CandidateBuffer<RTCIceCandidateInit>();
+  private readonly outbox: SignalMessage[] = [];
+  private token = 0;
+  private closed = false;
+  private online = false;
+  private joined = false;
+  private session: string | null = null;
+  private pc: RTCPeerConnection | null = null;
+  private channel: RTCDataChannel | null = null;
+  private audioSender: RTCRtpSender | null = null;
+  private remote = new MediaStream();
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private failCount = 0;
+  private announced = false;
+  private desired: QualityLevel = "thumb";
+  private micOn = false;
+  private facing: CameraFacing = "back";
+  private micTrack: MediaStreamTrack | null = null;
+  private ptt = false;
+  private pendingPing: number | null = null;
+
+  constructor(
+    robotId: string,
+    private readonly signaling: SignalingPort,
+    private readonly iceServers: () => Promise<IceServer[]>,
+    private readonly onError: (message: string, error: unknown) => void,
+  ) {
+    this.snapshot = emptySnapshot(robotId);
+  }
+
+  start(): void {
+    this.signaling.start({
+      onSignal: (message) => {
+        void this.onSignal(message);
+      },
+      onRobotPresence: (online) => this.onPresence(online),
+      onStatus: (status) => {
+        if (status === "joined") {
+          this.joined = true;
+          this.flushOutbox();
+          if (this.online) void this.openPeer();
+          return;
+        }
+        if (status === "error") {
+          this.onError("The signal channel dropped. I'll keep trying.", new Error("signal"));
+        }
+      },
+    });
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    listener(this.snapshot);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  setDesiredQuality(level: QualityLevel): void {
+    this.desired = level;
+    this.sendCommand({ t: "quality", level });
+  }
+
+  setRobotMic(on: boolean): void {
+    this.micOn = on;
+    this.sendCommand({ t: "mic", on });
+  }
+
+  setCamera(facing: CameraFacing): void {
+    this.facing = facing;
+    this.sendCommand({ t: "cam", facing });
+  }
+
+  drive(left: number, right: number): void {
+    this.sendCommand({ t: "drive", l: left, r: right });
+  }
+
+  stop(): void {
+    this.sendCommand({ t: "stop" });
+  }
+
+  async attachMic(track: MediaStreamTrack | null): Promise<void> {
+    this.micTrack = track;
+    if (track) track.enabled = this.ptt;
+    try {
+      await this.audioSender?.replaceTrack(track);
+    } catch (error) {
+      this.onError("I couldn't attach the microphone.", error);
+    }
+  }
+
+  setPtt(on: boolean): void {
+    this.ptt = on;
+    if (this.micTrack) this.micTrack.enabled = on;
+  }
+
+  close(): void {
+    this.closed = true;
+    this.teardownPeer(true);
+    this.signaling.close();
+    this.publish({ link: "offline", online: false, stream: null });
+  }
+
+  private onPresence(online: boolean): void {
+    this.online = online;
+    this.publish({ online });
+    if (!online) {
+      this.failCount = 0;
+      this.clearReconnect();
+      this.teardownPeer(true);
+      this.publish({ link: "offline", error: null });
+      return;
+    }
+    if (this.joined && !this.pc && !this.reconnectTimer) void this.openPeer();
+  }
+
+  private async openPeer(): Promise<void> {
+    if (this.closed || !this.online || !this.joined) return;
+    this.teardownPeer(false);
+    const token = this.token;
+    const session = crypto.randomUUID();
+    this.session = session;
+    this.publish({
+      link: this.failCount > 0 ? "reconnecting" : "connecting",
+      error: null,
+    });
+
+    try {
+      const iceServers = await this.iceServers();
+      if (token !== this.token || this.closed) return;
+      const pc = new RTCPeerConnection({ iceServers });
+      this.pc = pc;
+      pc.addTransceiver("video", { direction: "recvonly" });
+      const audio = pc.addTransceiver("audio", { direction: "sendrecv" });
+      this.audioSender = audio.sender;
+      if (this.micTrack) {
+        this.micTrack.enabled = this.ptt;
+        await audio.sender.replaceTrack(this.micTrack);
+      }
+
+      const channel = pc.createDataChannel(DATA_CHANNEL.label, {
+        ordered: DATA_CHANNEL.ordered,
+        maxRetransmits: DATA_CHANNEL.maxRetransmits,
+      });
+      this.bindChannel(channel);
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate || token !== this.token) return;
+        this.sendSignal({
+          type: "candidate",
+          session,
+          from: "operator",
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid,
+          sdpMLineIndex: event.candidate.sdpMLineIndex,
+        });
+      };
+      pc.ontrack = (event) => {
+        if (token !== this.token) return;
+        this.remote.addTrack(event.track);
+        this.publish({ stream: this.remote });
+      };
+      pc.onconnectionstatechange = () => {
+        if (token !== this.token) return;
+        if (pc.connectionState === "connected") this.markLive();
+        if (pc.connectionState === "failed") this.failPeer("The call dropped. Reconnecting.");
+        if (pc.connectionState === "disconnected") {
+          this.disconnectTimer = setTimeout(() => {
+            if (token === this.token && pc.connectionState === "disconnected") {
+              this.failPeer("The call went quiet. Reconnecting.");
+            }
+          }, 3000);
+        }
+      };
+
+      const offer = await pc.createOffer();
+      if (token !== this.token) return;
+      await pc.setLocalDescription(offer);
+      this.sendSignal({ type: "offer", session, sdp: offer.sdp ?? "" });
+    } catch (error) {
+      if (token !== this.token) return;
+      this.onError("I couldn't start the call.", error);
+      this.failPeer("I couldn't start the call.");
+    }
+  }
+
+  private bindChannel(channel: RTCDataChannel): void {
+    this.channel = channel;
+    channel.onopen = () => this.markLive();
+    channel.onmessage = (event) => this.onData(event.data);
+    channel.onclose = () => {
+      if (this.session && !this.closed) this.failPeer("The control channel closed.");
+    };
+  }
+
+  private markLive(): void {
+    if (this.snapshot.link !== "live") {
+      this.failCount = 0;
+      this.publish({ link: "live", error: null });
+    }
+    if (this.announced) return;
+    this.announced = true;
+    this.sendCommand({ t: "quality", level: this.desired });
+    this.sendCommand({ t: "mic", on: this.micOn });
+    this.sendCommand({ t: "cam", facing: this.facing });
+    this.startPing();
+  }
+
+  private async onSignal(message: SignalMessage): Promise<void> {
+    if (this.closed || message.session !== this.session || !this.pc) return;
+    try {
+      if (message.type === "answer") {
+        await this.pc.setRemoteDescription({ type: "answer", sdp: message.sdp });
+        for (const candidate of this.candidates.flush()) {
+          await this.pc.addIceCandidate(candidate);
+        }
+        return;
+      }
+      if (message.type === "candidate" && message.from === "robot" && message.candidate) {
+        const init: RTCIceCandidateInit = {
+          candidate: message.candidate,
+          sdpMid: message.sdpMid,
+          sdpMLineIndex: message.sdpMLineIndex,
+        };
+        const ready = this.candidates.push(init);
+        if (ready) await this.pc.addIceCandidate(ready);
+        return;
+      }
+      if (message.type === "bye") this.failPeer("The robot left the call. Reconnecting.");
+    } catch (error) {
+      this.onError("The call got confused.", error);
+      this.failPeer("The call got confused. Reconnecting.");
+    }
+  }
+
+  private onData(data: unknown): void {
+    let parsed: unknown = null;
+    try {
+      parsed = typeof data === "string" ? (JSON.parse(data) as unknown) : null;
+    } catch {
+      return;
+    }
+    const message = parseRobotMessage(parsed);
+    if (!message) return;
+    if (message.t === "telemetry") {
+      this.publish({ telemetry: message });
+      return;
+    }
+    if (message.t === "event") {
+      this.publish({ event: message });
+      return;
+    }
+    if (message.ts === this.pendingPing) {
+      this.publish({ pingMs: Math.max(0, Date.now() - message.ts) });
+    }
+  }
+
+  private failPeer(message: string): void {
+    if (this.closed) return;
+    this.teardownPeer(true);
+    const token = this.token;
+    if (!this.online) {
+      this.publish({ link: "offline", error: null });
+      return;
+    }
+    this.failCount += 1;
+    this.publish({ link: "reconnecting", error: message });
+    this.reconnectTimer = setTimeout(() => {
+      if (this.token === token && this.online && !this.closed) void this.openPeer();
+    }, nextBackoffMs(this.failCount - 1));
+  }
+
+  private teardownPeer(sendBye: boolean): void {
+    this.token += 1;
+    this.clearReconnect();
+    this.stopPing();
+    if (this.disconnectTimer) clearTimeout(this.disconnectTimer);
+    this.disconnectTimer = null;
+    this.announced = false;
+    if (sendBye && this.session) this.sendSignal({ type: "bye", session: this.session });
+    this.session = null;
+    this.channel?.close();
+    this.channel = null;
+    this.pc?.close();
+    this.pc = null;
+    this.audioSender = null;
+    this.remote = new MediaStream();
+    this.candidates.reset();
+    this.publish({ stream: null });
+  }
+
+  private sendCommand(command: OperatorCommand): void {
+    if (!this.channel || this.channel.readyState !== "open") return;
+    try {
+      this.channel.send(JSON.stringify(command));
+    } catch (error) {
+      this.onError("I couldn't send that command.", error);
+    }
+  }
+
+  private sendSignal(message: SignalMessage): void {
+    if (!this.joined) {
+      this.outbox.push(message);
+      return;
+    }
+    this.signaling.send(message);
+  }
+
+  private flushOutbox(): void {
+    const queued = this.outbox.splice(0);
+    for (const message of queued) this.signaling.send(message);
+  }
+
+  private startPing(): void {
+    this.stopPing();
+    this.pingTimer = setInterval(() => {
+      this.pendingPing = Date.now();
+      this.sendCommand({ t: "ping", ts: this.pendingPing });
+    }, 5000);
+  }
+
+  private stopPing(): void {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+  }
+
+  private clearReconnect(): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+  }
+
+  private publish(patch: Partial<ConnectionSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const listener of this.listeners) listener(this.snapshot);
+  }
+}

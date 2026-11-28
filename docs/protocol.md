@@ -1,0 +1,122 @@
+# Protocol
+
+This is the wire contract between mission control, the phone, and the motor board. The TypeScript shapes live in `web/lib/protocol.ts`. The Android app will mirror them. Robot-reported numbers are for the live call only. They are not written into the database.
+
+## Signaling
+
+Channel name: `robot:<robot uuid>`.
+
+The channel is private. Broadcasts do not echo back to the sender (`broadcast.self` is false). Realtime "Allow public access" stays off, so the existing row-level policies are what let the phone and its owner in.
+
+Presence:
+
+- The phone tracks `{ "role": "robot", "appVersion": "<string>" }`.
+- The operator tracks `{ "role": "operator" }`.
+
+A robot is online when at least one presence entry has `role: "robot"`.
+
+Broadcast event name: `signal`.
+
+```json
+{ "type": "offer", "session": "<uuid>", "sdp": "..." }
+{ "type": "answer", "session": "<uuid>", "sdp": "..." }
+{ "type": "candidate", "session": "<uuid>", "from": "operator", "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0 }
+{ "type": "bye", "session": "<uuid>" }
+```
+
+`from` is `"operator"` or `"robot"`. `sdpMid` and `sdpMLineIndex` may be null.
+
+The operator is always the offerer. `session` is a new UUID for each peer connection. On the phone, an offer with a different session replaces the current peer connection. One operator drives a robot at a time. Remote ICE candidates are queued until the remote description is set. Candidates that arrive before the offer are queued by session id.
+
+## WebRTC media
+
+The operator offer contains:
+
+- a video transceiver, `recvonly`
+- an audio transceiver, `sendrecv` (the operator microphone track is added on the first push-to-talk and stays disabled until the button or the T key is held)
+- a data channel named `control`, unordered, `maxRetransmits: 0`
+
+The phone answers with Unified Plan, adds the camera and microphone after `setRemoteDescription`, and plays the operator's audio on the loudspeaker.
+
+The operator switches quality with a data-channel message. The phone applies it with a capture-format change and RTP sender parameters (`maxBitrate`, `maxFramerate`).
+
+| Level | Size | Frame rate | Max bitrate |
+| --- | --- | --- | --- |
+| `thumb` | 320×240 | 10 fps | 150 kbps |
+| `full` | 1280×720, or 640×480 if the camera cannot do 720p | 24–30 fps | 1.5 Mbps |
+
+Thumbnails stay on `thumb`. The selected robot is asked for `full`, and its audio element is the one that can be unmuted.
+
+## Data channel
+
+JSON text. The phone may omit telemetry groups it does not have.
+
+Operator to phone:
+
+```json
+{ "t": "drive", "l": 0, "r": 0 }
+{ "t": "stop" }
+{ "t": "cam", "facing": "back" }
+{ "t": "quality", "level": "thumb" }
+{ "t": "mic", "on": true }
+{ "t": "ping", "ts": 1730000000000 }
+```
+
+`l` and `r` are integers from -100 to 100. Drive is sent at 20 Hz while the wheels should be turning. `facing` is `"front"` or `"back"`. `level` is `"thumb"` or `"full"`. `mic` is the phone microphone, not the operator's push-to-talk. A `ping` is answered with `pong` carrying the same `ts`.
+
+Phone to operator, telemetry about once a second:
+
+```json
+{ "t": "telemetry", "ts": 0,
+  "gps": { "lat": 0, "lon": 0, "alt": 0, "acc": 0, "speed": 0, "bearing": 0, "sats": 0, "fix": true },
+  "motion": { "heading": 0, "pitch": 0, "roll": 0, "bump": false, "flipped": false },
+  "phone": { "battery": 0, "charging": false, "batteryTempC": 0, "thermal": "none" },
+  "net": { "type": "LTE", "signalDbm": 0, "level": 0, "operator": "" },
+  "env": { "lux": 0, "pressureHpa": 0 },
+  "board": { "ble": "connected", "rssi": 0, "profile": "hm10", "motorMv": 0 },
+  "media": { "cam": "back", "quality": "thumb", "mic": true, "rttMs": 0, "bitrateKbps": 0, "fps": 0, "width": 0, "height": 0, "lossPct": 0 },
+  "uptimeS": 0 }
+```
+
+Enums:
+
+- `thermal`: `none`, `light`, `moderate`, `severe`
+- `net.type`: `LTE`, `5G`, `WIFI`, `NONE`
+- `board.ble`: `connected`, `scanning`, `off`
+- `board.profile`: `hm10`, `nus`
+
+```json
+{ "t": "pong", "ts": 0 }
+{ "t": "event", "kind": "bump" }
+```
+
+`kind` is `bump`, `flipped`, `ble_lost`, `ble_ok`, or `low_battery`.
+
+## BLE
+
+The phone picks whichever profile the board exposes.
+
+| Profile | Service | Write (phone to board) | Notify (board to phone) |
+| --- | --- | --- | --- |
+| HM-10 / AT-09 / BT05 | `0000ffe0-0000-1000-8000-00805f9b34fb` | `0000ffe1-0000-1000-8000-00805f9b34fb` | `0000ffe1-0000-1000-8000-00805f9b34fb` |
+| Nordic UART (ESP32, later) | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` |
+
+ASCII lines, at most 20 bytes, ending in `\n`.
+
+```text
+D <l> <r>    drive, -100..100     example: D 60 -60
+S            stop
+B <mV>       motor battery, 1 Hz  example: B 7600
+```
+
+`D` and `S` go from the phone to the board. `B` comes back.
+
+## Failsafe
+
+1. The board stops the motors if no command arrives for 400 ms.
+2. The phone writes to the board at 20 Hz. If no drive arrives from the operator for 500 ms, it sends `S`. On data-channel close, ICE failure, or `bye`, it sends `S` immediately.
+3. The browser sends stop to the selected robot on window blur, a hidden tab, joystick release, or gamepad disconnect. Stop also happens on Space. STOP ALL (and Esc) stops every connected robot.
+
+## Call lifetime
+
+Mission control subscribes to every owned robot and places a call when that robot's presence is online. The link is `connecting`, `live`, `reconnecting`, or `offline`. Reconnect waits 1s, then 2s, 4s, 8s, and then 15s, with a new session id each time. Going offline closes the peer connection and sends `bye`.
