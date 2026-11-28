@@ -145,6 +145,7 @@ If the dashboard shows a publishable key (`sb_publishable_...`) instead of the l
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Project Settings → API → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Project Settings → API → anon public key |
+| `NEXT_PUBLIC_SITE_URL` | yes | The public origin, such as `https://your-host.example`. Optional. Search results, the sitemap, and social cards use it. On Vercel, an empty value falls back to the production host. |
 | `SUPABASE_SERVICE_ROLE_KEY` | no | Project Settings → API → service_role key |
 | `CLOUDFLARE_TURN_KEY_ID` | no | Cloudflare TURN key id |
 | `CLOUDFLARE_TURN_API_TOKEN` | no | Cloudflare TURN key API token |
@@ -203,6 +204,7 @@ On Vercel, set the Root Directory to `web` and the framework to Next.js. `NEXT_P
 Routes:
 
 - `/` is the public landing page. The waitlist posts to `/api/waitlist`.
+- `/point-to-point`, `/phone-camera`, and `/platform` are the three public explanations: a robot that goes from one point to the next, a remote-controlled camera from an old phone, and a simple robot platform. `/robots.txt` and `/sitemap.xml` list those pages and leave `/app`, `/login`, `/dev`, `/api`, and `/auth` out of the index.
 - `/login` sends a magic link or starts Google, both with PKCE.
 - `/auth/callback` exchanges the code, then sends the operator to `/app`.
 - `/app` is mission control. It lists that operator's robots, pairs them, and drives the ones that are online. An anonymous session is sent back to `/login` and never sees the page.
