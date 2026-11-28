@@ -1,0 +1,70 @@
+# Local Supabase CLI config for Kevin the Rover.
+#
+# Missing keys fall back to the CLI defaults:
+# https://supabase.com/docs/guides/local-development/cli/config
+#
+# This file configures `supabase start` on your machine. It does not change
+# the hosted project. Hosted auth providers, redirect URLs, and the Realtime
+# "Allow public access" switch are set in the dashboard. The steps are in
+# docs/setup.md.
+
+project_id = "kevin-the-rover"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+# Default CLI image. If you link a hosted project on Postgres 17, set this
+# to 17 so local and remote match.
+major_version = 15
+
+[db.migrations]
+enabled = true
+
+[realtime]
+enabled = true
+# There is no key for "Allow public access".
+# Hosted project: Realtime settings → Allow public access → OFF.
+# Clients must join with private: true. The phase 1 migration installs the
+# RLS policies those private channels are checked against.
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback"]
+jwt_expiry = 3600
+enable_signup = true
+# Phones sign in anonymously and stay signed in. Operators use a magic link
+# or Google. Anonymous users are still the `authenticated` Postgres role;
+# claim_robot() rejects them by checking auth.users.is_anonymous and the
+# is_anonymous JWT claim.
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[auth.rate_limit]
+# Anonymous sign-ins per hour per IP. A robot signs in once and keeps the
+# session. Raise this only if reinstalling the app from one network hits it.
+anonymous_users = 30
+
+# Google sign-in for local `supabase start`.
+# The redirect URI you register at Google is the Auth callback, not the
+# Next.js app:
+#   http://127.0.0.1:54321/auth/v1/callback
+# Export SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET before `supabase start`.
+# Leave this commented until you want Google locally. Hosted Google is
+# configured in the dashboard; see docs/setup.md.
+#
+# [auth.external.google]
+# enabled = true
+# client_id = "your-client-id.apps.googleusercontent.com"
+# secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
