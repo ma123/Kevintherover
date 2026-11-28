@@ -4,10 +4,10 @@ import { JsonLd } from "@/components/JsonLd";
 import { Kevin } from "@/components/Kevin";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { Timeline } from "@/components/Timeline";
 import { WaitlistForm } from "@/components/WaitlistForm";
 import { homeDescription, homeTitle, siteName, websiteJsonLd } from "@/lib/site";
 import { socials } from "@/lib/social";
-import { milestones, type MilestoneStatus } from "@/lib/timeline";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
 
 export const metadata: Metadata = {
@@ -18,18 +18,6 @@ export const metadata: Metadata = {
     url: "/",
     siteName,
   },
-};
-
-const statusLabel: Record<MilestoneStatus, string> = {
-  done: "Done",
-  "in-progress": "In progress",
-  upcoming: "Upcoming",
-};
-
-const statusClass: Record<MilestoneStatus, string> = {
-  done: "bg-mint text-ink",
-  "in-progress": "bg-rust text-ink",
-  upcoming: "border-2 border-ink text-ink",
 };
 
 export default async function HomePage({
@@ -112,40 +100,9 @@ export default async function HomePage({
             Timeline
           </h2>
           <p className="mt-3 max-w-2xl text-lg">
-            The plan, in the order I intend to survive it.
+            The plan, in the order I intend to survive it. Open a stop and the tape plays here.
           </p>
-          <ol className="mt-8 grid gap-4 sm:grid-cols-2">
-            {milestones.map((item, index) => {
-              const finale = item.title.startsWith("THE MISSION");
-              return (
-                <li
-                  key={item.title}
-                  className={
-                    finale
-                      ? "border-2 border-ink bg-field p-4 text-cream sm:col-span-2"
-                      : "border-2 border-ink bg-cream p-4"
-                  }
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="font-display text-sm font-semibold">
-                      {String(index + 1).padStart(2, "0")}
-                    </p>
-                    <span
-                      className={`px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${
-                        finale ? "border-2 border-cream text-cream" : statusClass[item.status]
-                      }`}
-                    >
-                      {statusLabel[item.status]}
-                    </span>
-                  </div>
-                  <h3 className="mt-3 font-display text-xl font-semibold leading-tight">
-                    {item.title}
-                  </h3>
-                  {item.note ? <p className="mt-2 text-sm leading-relaxed">{item.note}</p> : null}
-                </li>
-              );
-            })}
-          </ol>
+          <Timeline />
         </section>
 
         <section className="border-y-2 border-ink">
