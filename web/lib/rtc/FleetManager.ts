@@ -1,0 +1,141 @@
+import type { CameraFacing } from "@/lib/protocol";
+import type { IceServer } from "@/lib/ice";
+import { RobotConnection } from "@/lib/rtc/RobotConnection";
+import type { SignalingPort } from "@/lib/rtc/port";
+import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
+
+type FleetOptions = {
+  signaling: (robotId: string) => SignalingPort;
+  iceServers: () => Promise<IceServer[]>;
+  onError: (message: string, error: unknown) => void;
+};
+
+/** Every online robot gets a call. Drive, talk, and the full picture go to the selected one. */
+export class FleetManager {
+  private readonly connections = new Map<string, RobotConnection>();
+  private readonly snapshots = new Map<string, ConnectionSnapshot>();
+  private readonly listeners = new Set<(snapshots: ReadonlyMap<string, ConnectionSnapshot>) => void>();
+  private readonly unsubs = new Map<string, () => void>();
+  private selected: string | null = null;
+  private facing: CameraFacing = "back";
+  private mic: MediaStreamTrack | null = null;
+  private ptt = false;
+  private closed = false;
+
+  constructor(private readonly opts: FleetOptions) {}
+
+  setRoster(ids: string[]): void {
+    const want = new Set(ids);
+    for (const id of this.connections.keys()) {
+      if (!want.has(id)) this.remove(id);
+    }
+    for (const id of ids) {
+      if (!this.connections.has(id)) this.add(id);
+    }
+  }
+
+  select(id: string | null): void {
+    this.selected = id;
+    for (const [robotId, connection] of this.connections) {
+      const chosen = robotId === id;
+      connection.setDesiredQuality(chosen ? "full" : "thumb");
+      connection.setPtt(chosen && this.ptt);
+      if (chosen) {
+        connection.setRobotMic(false);
+        connection.setCamera(this.facing);
+        void connection.attachMic(this.mic);
+      }
+    }
+    this.emit();
+  }
+
+  drive(left: number, right: number): void {
+    if (!this.selected) return;
+    this.connections.get(this.selected)?.drive(left, right);
+  }
+
+  stopSelected(): void {
+    if (!this.selected) return;
+    this.connections.get(this.selected)?.stop();
+  }
+
+  stopAll(): void {
+    for (const connection of this.connections.values()) connection.stop();
+  }
+
+  setHear(on: boolean): void {
+    if (this.selected) this.connections.get(this.selected)?.setRobotMic(on);
+  }
+
+  setFacing(facing: CameraFacing): void {
+    this.facing = facing;
+    if (this.selected) this.connections.get(this.selected)?.setCamera(facing);
+  }
+
+  async attachMic(track: MediaStreamTrack | null): Promise<void> {
+    this.mic = track;
+    if (track) track.enabled = this.ptt;
+    if (this.selected) await this.connections.get(this.selected)?.attachMic(track);
+  }
+
+  setPtt(on: boolean): void {
+    this.ptt = on;
+    if (this.mic) this.mic.enabled = on;
+    if (this.selected) this.connections.get(this.selected)?.setPtt(on);
+  }
+
+  subscribe(listener: (snapshots: ReadonlyMap<string, ConnectionSnapshot>) => void): () => void {
+    this.listeners.add(listener);
+    listener(new Map(this.snapshots));
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const connection of this.connections.values()) connection.close();
+    for (const unsubscribe of this.unsubs.values()) unsubscribe();
+    this.connections.clear();
+    this.unsubs.clear();
+    if (this.mic) {
+      this.mic.stop();
+      this.mic = null;
+    }
+  }
+
+  private add(robotId: string): void {
+    const connection = new RobotConnection(
+      robotId,
+      this.opts.signaling(robotId),
+      this.opts.iceServers,
+      this.opts.onError,
+    );
+    this.connections.set(robotId, connection);
+    this.unsubs.set(
+      robotId,
+      connection.subscribe((snapshot) => {
+        this.snapshots.set(robotId, snapshot);
+        this.emit();
+      }),
+    );
+    connection.start();
+    if (this.selected === robotId) connection.setDesiredQuality("full");
+    if (this.closed) connection.close();
+  }
+
+  private remove(robotId: string): void {
+    this.unsubs.get(robotId)?.();
+    this.unsubs.delete(robotId);
+    this.connections.get(robotId)?.close();
+    this.connections.delete(robotId);
+    this.snapshots.delete(robotId);
+    if (this.selected === robotId) this.selected = null;
+    this.emit();
+  }
+
+  private emit(): void {
+    const copy = new Map(this.snapshots);
+    for (const listener of this.listeners) listener(copy);
+  }
+}

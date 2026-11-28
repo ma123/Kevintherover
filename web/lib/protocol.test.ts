@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  clampDrive,
+  parseOperatorCommand,
+  parseRobotMessage,
+  parseSignal,
+  robotChannelTopic,
+} from "./protocol.ts";
+
+const SESSION = "6b1e0b3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
+
+describe("parseSignal", () => {
+  it("accepts an offer and a candidate", () => {
+    assert.deepEqual(parseSignal({ type: "offer", session: SESSION, sdp: "v=0" }), {
+      type: "offer",
+      session: SESSION,
+      sdp: "v=0",
+    });
+    assert.deepEqual(
+      parseSignal({
+        type: "candidate",
+        session: SESSION,
+        from: "robot",
+        candidate: "candidate:1",
+        sdpMid: "0",
+        sdpMLineIndex: 0,
+      }),
+      {
+        type: "candidate",
+        session: SESSION,
+        from: "robot",
+        candidate: "candidate:1",
+        sdpMid: "0",
+        sdpMLineIndex: 0,
+      },
+    );
+  });
+
+  it("rejects a session that is not a uuid", () => {
+    assert.equal(parseSignal({ type: "bye", session: "nope" }), null);
+    assert.equal(parseSignal({ type: "offer", session: SESSION }), null);
+  });
+});
+
+describe("parseOperatorCommand", () => {
+  it("clamps drive and keeps the other commands", () => {
+    assert.deepEqual(parseOperatorCommand({ t: "drive", l: 140, r: -3.2 }), {
+      t: "drive",
+      l: 100,
+      r: -3,
+    });
+    assert.deepEqual(parseOperatorCommand({ t: "quality", level: "thumb" }), {
+      t: "quality",
+      level: "thumb",
+    });
+    assert.equal(parseOperatorCommand({ t: "cam", facing: "side" }), null);
+    assert.equal(clampDrive(Number.NaN), 0);
+  });
+});
+
+describe("parseRobotMessage", () => {
+  it("keeps a telemetry sample and drops a broken group", () => {
+    const message = parseRobotMessage({
+      t: "telemetry",
+      ts: 10,
+      gps: { lat: 48.3, lon: 17.5, alt: 1, acc: 2, speed: 0, bearing: 20, sats: 8, fix: true },
+      phone: { battery: "full" },
+      uptimeS: 4,
+    });
+    assert.equal(message?.t, "telemetry");
+    if (message?.t !== "telemetry") return;
+    assert.equal(message.gps?.lat, 48.3);
+    assert.equal(message.phone, undefined);
+    assert.equal(message.uptimeS, 4);
+  });
+
+  it("reads events and pongs", () => {
+    assert.deepEqual(parseRobotMessage({ t: "event", kind: "bump" }), {
+      t: "event",
+      kind: "bump",
+    });
+    assert.equal(parseRobotMessage({ t: "pong" }), null);
+  });
+});
+
+describe("robotChannelTopic", () => {
+  it("prefixes the id", () => {
+    assert.equal(robotChannelTopic(SESSION), `robot:${SESSION}`);
+  });
+});
