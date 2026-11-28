@@ -1,0 +1,236 @@
+package dev.kevintherover.robot.protocol
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlin.math.round
+
+/**
+ * Wire shapes from docs/protocol.md. Robot numbers stay on the call.
+ * They are never written into the database.
+ */
+
+const val SIGNAL_EVENT = "signal"
+const val DATA_CHANNEL_LABEL = "control"
+const val DRIVE_HZ = 20
+const val TELEMETRY_MS = 1_000L
+const val DRIVE_WATCHDOG_MS = 500L
+
+val ProtocolJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
+private val UUID =
+    Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+
+fun robotChannelTopic(robotId: String): String = "robot:$robotId"
+
+fun clampDrive(value: Double): Int {
+    if (!value.isFinite()) return 0
+    return round(value).toInt().coerceIn(-100, 100)
+}
+
+sealed interface SignalMessage {
+    val session: String
+}
+
+data class OfferSignal(override val session: String, val sdp: String) : SignalMessage
+data class AnswerSignal(override val session: String, val sdp: String) : SignalMessage
+data class ByeSignal(override val session: String) : SignalMessage
+data class CandidateSignal(
+    override val session: String,
+    val from: String,
+    val candidate: String,
+    val sdpMid: String?,
+    val sdpMLineIndex: Int?,
+) : SignalMessage
+
+sealed interface OperatorCommand
+data class DriveCommand(val l: Int, val r: Int) : OperatorCommand
+data object StopCommand : OperatorCommand
+data class CamCommand(val facing: String) : OperatorCommand
+data class QualityCommand(val level: String) : OperatorCommand
+data class MicCommand(val on: Boolean) : OperatorCommand
+data class PingCommand(val ts: Long) : OperatorCommand
+
+@Serializable
+data class GpsFix(
+    val lat: Double,
+    val lon: Double,
+    val alt: Double,
+    val acc: Double,
+    val speed: Double,
+    val bearing: Double,
+    val sats: Int,
+    val fix: Boolean,
+)
+
+@Serializable
+data class MotionSample(
+    val heading: Double,
+    val pitch: Double,
+    val roll: Double,
+    val bump: Boolean,
+    val flipped: Boolean,
+)
+
+@Serializable
+data class PhoneSample(
+    val battery: Int,
+    val charging: Boolean,
+    val batteryTempC: Double,
+    val thermal: String,
+)
+
+@Serializable
+data class NetSample(
+    val type: String,
+    val signalDbm: Int,
+    val level: Int,
+    val operator: String,
+)
+
+@Serializable
+data class EnvSample(
+    val lux: Double,
+    val pressureHpa: Double,
+)
+
+@Serializable
+data class BoardSample(
+    val ble: String,
+    val rssi: Int,
+    val profile: String,
+    val motorMv: Int,
+)
+
+@Serializable
+data class MediaSample(
+    val cam: String,
+    val quality: String,
+    val mic: Boolean,
+    val rttMs: Int,
+    val bitrateKbps: Int,
+    val fps: Int,
+    val width: Int,
+    val height: Int,
+    val lossPct: Double,
+)
+
+@Serializable
+data class TelemetryMessage(
+    val t: String = "telemetry",
+    val ts: Long,
+    val gps: GpsFix? = null,
+    val motion: MotionSample? = null,
+    val phone: PhoneSample? = null,
+    val net: NetSample? = null,
+    val env: EnvSample? = null,
+    val board: BoardSample? = null,
+    val media: MediaSample? = null,
+    val uptimeS: Long? = null,
+)
+
+@Serializable
+data class PongMessage(val t: String = "pong", val ts: Long)
+
+@Serializable
+data class EventMessage(val t: String = "event", val kind: String)
+
+fun signalJson(message: SignalMessage): JsonObject = when (message) {
+    is OfferSignal -> jsonObject("type" to "offer", "session" to message.session, "sdp" to message.sdp)
+    is AnswerSignal -> jsonObject("type" to "answer", "session" to message.session, "sdp" to message.sdp)
+    is ByeSignal -> jsonObject("type" to "bye", "session" to message.session)
+    is CandidateSignal -> JsonObject(
+        buildMap {
+            put("type", JsonPrimitive("candidate"))
+            put("session", JsonPrimitive(message.session))
+            put("from", JsonPrimitive(message.from))
+            put("candidate", JsonPrimitive(message.candidate))
+            put("sdpMid", message.sdpMid?.let { JsonPrimitive(it) } ?: JsonNull)
+            put("sdpMLineIndex", message.sdpMLineIndex?.let { JsonPrimitive(it) } ?: JsonNull)
+        },
+    )
+}
+
+fun telemetryJson(message: TelemetryMessage): JsonObject =
+    ProtocolJson.encodeToJsonElement(message).jsonObject
+
+fun pongJson(ts: Long): JsonObject = ProtocolJson.encodeToJsonElement(PongMessage(ts = ts)).jsonObject
+
+fun eventJson(kind: String): JsonObject = ProtocolJson.encodeToJsonElement(EventMessage(kind = kind)).jsonObject
+
+fun parseSignal(value: JsonElement?): SignalMessage? {
+    val record = value as? JsonObject ?: return null
+    val session = record.text("session")?.takeIf { UUID.matches(it) } ?: return null
+    return when (record.text("type")) {
+        "offer" -> record.text("sdp")?.takeIf { it.isNotEmpty() }?.let { OfferSignal(session, it) }
+        "answer" -> record.text("sdp")?.takeIf { it.isNotEmpty() }?.let { AnswerSignal(session, it) }
+        "bye" -> ByeSignal(session)
+        "candidate" -> {
+            val from = record.text("from")?.takeIf { it == "operator" || it == "robot" } ?: return null
+            val candidate = record.text("candidate") ?: return null
+            val sdpMid = when (val mid = record["sdpMid"]) {
+                null, is JsonNull -> null
+                is JsonPrimitive -> if (mid.isString) mid.content else return null
+                else -> return null
+            }
+            val line = when (val index = record["sdpMLineIndex"]) {
+                null, is JsonNull -> null
+                is JsonPrimitive -> {
+                    if (index.isString) return null
+                    index.doubleOrNull?.takeIf { it.isFinite() }?.toInt() ?: return null
+                }
+                else -> return null
+            }
+            CandidateSignal(session, from, candidate, sdpMid, line)
+        }
+        else -> null
+    }
+}
+
+fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
+    val record = value as? JsonObject ?: return null
+    return when (record.text("t")) {
+        "stop" -> StopCommand
+        "drive" -> {
+            val l = record.num("l") ?: return null
+            val r = record.num("r") ?: return null
+            DriveCommand(clampDrive(l), clampDrive(r))
+        }
+        "cam" -> record.text("facing")?.takeIf { it == "front" || it == "back" }?.let { CamCommand(it) }
+        "quality" -> record.text("level")?.takeIf { it == "thumb" || it == "full" }?.let { QualityCommand(it) }
+        "mic" -> record.bool("on")?.let { MicCommand(it) }
+        "ping" -> record.num("ts")?.let { PingCommand(it.toLong()) }
+        else -> null
+    }
+}
+
+private fun jsonObject(vararg pairs: Pair<String, String>): JsonObject =
+    JsonObject(pairs.associate { (key, value) -> key to JsonPrimitive(value) })
+
+private fun JsonObject.text(key: String): String? {
+    val primitive = this[key] as? JsonPrimitive ?: return null
+    return if (primitive.isString) primitive.content else null
+}
+
+private fun JsonObject.num(key: String): Double? {
+    val primitive = this[key] as? JsonPrimitive ?: return null
+    if (primitive.isString) return null
+    return primitive.doubleOrNull?.takeIf { it.isFinite() }
+}
+
+private fun JsonObject.bool(key: String): Boolean? {
+    val primitive = this[key] as? JsonPrimitive ?: return null
+    if (primitive.isString) return null
+    return primitive.booleanOrNull
+}

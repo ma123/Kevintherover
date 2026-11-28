@@ -1,0 +1,401 @@
+package dev.kevintherover.robot.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.ParcelUuid
+import android.util.Log
+import dev.kevintherover.robot.drive.nextBackoffMs
+import dev.kevintherover.robot.drive.parseMotorMillivolts
+import java.util.UUID
+
+private data class Profile(
+    val name: String,
+    val write: BluetoothGattCharacteristic,
+    val notify: BluetoothGattCharacteristic,
+)
+
+data class BoardSnapshot(
+    val ble: String = "off",
+    val rssi: Int = 0,
+    val profile: String = "hm10",
+    val motorMv: Int = 0,
+)
+
+/**
+ * One write at a time, and only the newest line is kept. Drive commands arrive
+ * faster than a 20-byte GATT write, so intermediate lines are dropped.
+ */
+class MotorBoard(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val thread = HandlerThread("kevin-ble")
+    private lateinit var handler: Handler
+    private var gatt: BluetoothGatt? = null
+    private var writeChar: BluetoothGattCharacteristic? = null
+    private var writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+    private var inFlight = false
+    private var writeToken = 0
+    private var latest: ByteArray? = null
+    private var attempt = 0
+    private var started = false
+    private var scanGeneration = 0
+    private var everConnected = false
+    private var lost = false
+    private val incoming = StringBuilder()
+
+    var snapshot = BoardSnapshot()
+        private set
+    var onEvent: ((String) -> Unit)? = null
+
+    fun start() {
+        if (started) return
+        started = true
+        thread.start()
+        handler = Handler(thread.looper)
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            app.registerReceiver(radio, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            app.registerReceiver(radio, filter)
+        }
+        handler.post { begin() }
+    }
+
+    fun stop() {
+        if (!started) return
+        started = false
+        scanGeneration += 1
+        handler.removeCallbacksAndMessages(null)
+        handler.post {
+            latest = null
+            closeGatt()
+        }
+        runCatching { app.unregisterReceiver(radio) }
+        thread.quitSafely()
+    }
+
+    fun send(line: String) {
+        if (!started) return
+        val bytes = line.toByteArray(Charsets.US_ASCII)
+        handler.post {
+            latest = bytes
+            pump()
+        }
+    }
+
+    fun requestRssi() {
+        if (!started) return
+        handler.post { gatt?.readRemoteRssi() }
+    }
+
+    private fun begin() {
+        val adapter = adapter()
+        if (adapter == null || !adapter.isEnabled) {
+            publish("off")
+            return
+        }
+        publish("scanning")
+        val mac = prefs.getString(MAC, null)
+        if (mac != null) {
+            connect(adapter.getRemoteDevice(mac))
+            handler.postDelayed({
+                if (snapshot.ble != "connected") {
+                    closeGatt()
+                    scan(byName = false)
+                }
+            }, 8_000)
+        } else {
+            scan(byName = false)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun scan(byName: Boolean) {
+        val scanner = adapter()?.bluetoothLeScanner ?: return publish("off")
+        publish("scanning")
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        val filters = if (byName) {
+            emptyList()
+        } else {
+            listOf(
+                ScanFilter.Builder().setServiceUuid(ParcelUuid(HM10_SERVICE)).build(),
+                ScanFilter.Builder().setServiceUuid(ParcelUuid(NUS_SERVICE)).build(),
+            )
+        }
+        val generation = ++scanGeneration
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val name = result.device.name
+                if (byName && !knownName(name)) return
+                if (generation != scanGeneration) return
+                scanGeneration += 1
+                runCatching { scanner.stopScan(this) }
+                connect(result.device)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                Log.e(TAG, "scan failed $errorCode")
+                scheduleReconnect()
+            }
+        }
+        try {
+            scanner.startScan(filters, settings, callback)
+        } catch (error: SecurityException) {
+            Log.e(TAG, "scan permission", error)
+            publish("off")
+            return
+        }
+        handler.postDelayed({
+            if (!started || generation != scanGeneration) return@postDelayed
+            runCatching { scanner.stopScan(callback) }
+            if (snapshot.ble != "connected" && !byName) scan(byName = true)
+        }, 8_000)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connect(device: BluetoothDevice) {
+        closeGatt()
+        publish("scanning")
+        try {
+            gatt = device.connectGatt(app, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        } catch (error: SecurityException) {
+            Log.e(TAG, "connect permission", error)
+            publish("off")
+        }
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            handler.post {
+                if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    gatt.discoverServices()
+                } else {
+                    val was = snapshot.ble == "connected" || everConnected
+                    closeGatt()
+                    if (was && !lost) {
+                        lost = true
+                        onEvent?.invoke("ble_lost")
+                    }
+                    scheduleReconnect()
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            handler.post {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    scheduleReconnect()
+                    return@post
+                }
+                val picked = pick(gatt) ?: run {
+                    closeGatt()
+                    scheduleReconnect()
+                    return@post
+                }
+                writeChar = picked.write
+                writeType = writeTypeFor(picked.write)
+                snapshot = snapshot.copy(profile = picked.name)
+                enableNotify(gatt, picked.notify)
+                prefs.edit().putString(MAC, gatt.device.address).apply()
+                attempt = 0
+                everConnected = true
+                publish("connected")
+                if (lost) {
+                    lost = false
+                    onEvent?.invoke("ble_ok")
+                }
+                pump()
+            }
+        }
+
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            handler.post { finishWrite(writeToken) }
+        }
+
+        @Deprecated("Used before API 33")
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT >= 33) return
+            @Suppress("DEPRECATION")
+            characteristic.value?.let { absorb(it) }
+        }
+
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            absorb(value)
+        }
+
+        override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) snapshot = snapshot.copy(rssi = rssi)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun enableNotify(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+        gatt.setCharacteristicNotification(characteristic, true)
+        val cccd = characteristic.getDescriptor(CCCD) ?: return
+        val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        if (Build.VERSION.SDK_INT >= 33) {
+            gatt.writeDescriptor(cccd, value)
+        } else {
+            @Suppress("DEPRECATION")
+            cccd.value = value
+            @Suppress("DEPRECATION")
+            gatt.writeDescriptor(cccd)
+        }
+    }
+
+    private fun pick(gatt: BluetoothGatt): Profile? {
+        val hm = gatt.getService(HM10_SERVICE)?.getCharacteristic(HM10_CHAR)
+        if (hm != null) return Profile("hm10", write = hm, notify = hm)
+        val nus = gatt.getService(NUS_SERVICE) ?: return null
+        val write = nus.getCharacteristic(NUS_WRITE) ?: return null
+        val notify = nus.getCharacteristic(NUS_NOTIFY) ?: write
+        return Profile("nus", write = write, notify = notify)
+    }
+
+    private fun writeTypeFor(characteristic: BluetoothGattCharacteristic): Int {
+        val props = characteristic.properties
+        return if (props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) {
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        } else {
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun pump() {
+        if (inFlight) return
+        val next = latest ?: return
+        val current = gatt ?: return
+        val characteristic = writeChar ?: return
+        latest = null
+        val token = ++writeToken
+        inFlight = true
+        val ok = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                current.writeCharacteristic(characteristic, next, writeType) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                characteristic.writeType = writeType
+                @Suppress("DEPRECATION")
+                characteristic.value = next
+                @Suppress("DEPRECATION")
+                current.writeCharacteristic(characteristic)
+            }
+        } catch (error: SecurityException) {
+            Log.e(TAG, "write permission", error)
+            false
+        }
+        if (!ok) {
+            inFlight = false
+            latest = next
+            handler.postDelayed({ pump() }, 40)
+            return
+        }
+        handler.postDelayed({ finishWrite(token) }, 80)
+    }
+
+    private fun finishWrite(token: Int) {
+        if (token != writeToken || !inFlight) return
+        inFlight = false
+        pump()
+    }
+
+    private fun absorb(bytes: ByteArray) {
+        incoming.append(bytes.toString(Charsets.UTF_8))
+        while (true) {
+            val newline = incoming.indexOf('\n')
+            if (newline < 0) break
+            val line = incoming.substring(0, newline)
+            incoming.delete(0, newline + 1)
+            val millivolts = parseMotorMillivolts(line) ?: continue
+            snapshot = snapshot.copy(motorMv = millivolts)
+        }
+        if (incoming.length > 200) incoming.clear()
+    }
+
+    private fun scheduleReconnect() {
+        if (!started) return
+        val wait = nextBackoffMs(attempt)
+        attempt += 1
+        publish(if (adapter()?.isEnabled == true) "scanning" else "off")
+        handler.postDelayed({ if (started) begin() }, wait)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun closeGatt() {
+        val current = gatt
+        gatt = null
+        writeChar = null
+        inFlight = false
+        try {
+            current?.disconnect()
+            current?.close()
+        } catch (error: SecurityException) {
+            Log.e(TAG, "gatt close", error)
+        }
+    }
+
+    private fun publish(ble: String) {
+        snapshot = snapshot.copy(ble = ble)
+    }
+
+    private fun adapter(): BluetoothAdapter? =
+        app.getSystemService(BluetoothManager::class.java)?.adapter
+
+    private val radio = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            handler.post {
+                if (!started) return@post
+                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (state == BluetoothAdapter.STATE_OFF) {
+                    if (snapshot.ble == "connected") onEvent?.invoke("ble_lost")
+                    lost = true
+                    closeGatt()
+                    publish("off")
+                } else if (state == BluetoothAdapter.STATE_ON) {
+                    begin()
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "Kevin"
+        const val PREFS = "kevin-board"
+        const val MAC = "mac"
+        val HM10_SERVICE: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
+        val HM10_CHAR: UUID = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
+        val NUS_SERVICE: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
+        val NUS_WRITE: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
+        val NUS_NOTIFY: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+        fun knownName(name: String?): Boolean {
+            if (name.isNullOrBlank()) return false
+            return listOf("HMSoft", "BT05", "MLT-BT05", "JDY", "Kevin").any { token ->
+                name.contains(token, ignoreCase = true)
+            }
+        }
+    }
+}

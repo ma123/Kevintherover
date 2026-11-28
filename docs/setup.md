@@ -224,3 +224,42 @@ Anonymous sign-ins have to be on, and CAPTCHA has to be off. Then:
 5. Click the robot. The picture starts small, then jumps to the stage. WASD drives, Shift boosts, Space stops, Esc stops everything. Hold T, or hold the talk button, the first time you want to speak. Unmute Kevin to hear the phone.
 
 On localhost the two tabs can usually connect without TURN. The map uses OpenStreetMap tiles, so the browser has to be allowed to load `tile.openstreetmap.org`. The simulator's position is invented, starting in western Slovakia, and it moves when you drive. Nothing it reports is stored in the database.
+
+## 11. Android app
+
+The phone app is `android/`. It signs in once as an anonymous user, keeps that session on the device, and calls `register_device()`. Until someone claims the code in mission control, the screen shows the six characters. After that it shows Kevin's face, joins `robot:<id>`, and answers the operator's call.
+
+Build values come from `android/local.properties` (gitignored). Copy the example and fill in the same project URL and anon key the website uses, plus the origin of mission control:
+
+```bash
+cd android
+cp local.properties.example local.properties
+```
+
+| Name | Example |
+| --- | --- |
+| `sdk.dir` | Android SDK path. Android Studio writes this. |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `SUPABASE_ANON_KEY` | anon or publishable key |
+| `WEB_BASE_URL` | `https://your-host` or `http://192.168.x.x:3000` while you are on the same Wi-Fi |
+
+`WEB_BASE_URL` is the site that serves `GET /api/ice`. A phone cannot use `localhost` for your computer. Use the computer's LAN address, and allow cleartext HTTP for that local trial. The manifest already allows cleartext so a `http://` base URL works. Production should be `https`.
+
+Do not put `SUPABASE_SERVICE_ROLE_KEY` or `CLOUDFLARE_TURN_API_TOKEN` in this file. The app sends its user access token to `/api/ice` and receives short-lived TURN credentials. On LTE the call needs those Cloudflare variables set on the web app, from section 5.
+
+Anonymous sign-ins must be on, and CAPTCHA must be off, or the phone cannot register. That is section 3.
+
+The app targets Android 15 (API 35) and still installs on Android 8. Current Jetpack Compose needs the Android 37.2 platform to compile. Android Studio downloads that platform when you sync. It does not change which phones can run the app.
+
+Open the `android/` folder in Android Studio, or from a machine with the SDK:
+
+```bash
+cd android
+./gradlew assembleDebug
+```
+
+Install `app/build/outputs/apk/debug/app-debug.apk` on the phone (min Android 8). Grant camera, microphone, location, nearby devices, and notifications. The notification stays up while Kevin is paired, with a Stop button. Stop sends `S` to the board and drops the call. Tap the face to wake him again.
+
+The face is mint. Sleeping means no operator yet. Happy means the control channel is open. Talking means the operator's voice is coming out of the speaker. Scared means a bump or the motor board went quiet. Tap the face to hide the status line.
+
+Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, and Kevin. The last board address is remembered. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board firmware that stops on its own 400 ms timer is the next phase.
