@@ -1,0 +1,607 @@
+package dev.kevintherover.robot.call
+
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.util.Log
+import dev.kevintherover.robot.net.IceException
+import dev.kevintherover.robot.net.fetchIceServers
+import dev.kevintherover.robot.net.stunFallback
+import dev.kevintherover.robot.protocol.AnswerSignal
+import dev.kevintherover.robot.protocol.ByeSignal
+import dev.kevintherover.robot.protocol.CandidateSignal
+import dev.kevintherover.robot.protocol.DATA_CHANNEL_LABEL
+import dev.kevintherover.robot.protocol.MediaSample
+import dev.kevintherover.robot.protocol.OfferSignal
+import dev.kevintherover.robot.protocol.OperatorCommand
+import dev.kevintherover.robot.protocol.SignalMessage
+import dev.kevintherover.robot.protocol.eventJson
+import dev.kevintherover.robot.protocol.parseOperatorCommand
+import dev.kevintherover.robot.protocol.pongJson
+import dev.kevintherover.robot.protocol.telemetryJson
+import dev.kevintherover.robot.protocol.TelemetryMessage
+import dev.kevintherover.robot.rtc.CandidateBuffer
+import dev.kevintherover.robot.rtc.FULL_FALLBACK
+import dev.kevintherover.robot.rtc.StatRecord
+import dev.kevintherover.robot.rtc.captureProfile
+import dev.kevintherover.robot.rtc.inboundAudioLevel
+import dev.kevintherover.robot.rtc.readOutboundVideo
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
+import org.webrtc.Camera2Capturer
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpSender
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Answers the operator. A newer offer replaces the current peer connection.
+ * The camera starts only while that call is up.
+ */
+class RobotCall(
+    context: Context,
+    private val dispatcher: CoroutineDispatcher,
+    private val webBaseUrl: String,
+    private val accessToken: suspend () -> String,
+    private val onSignal: (SignalMessage) -> Unit,
+    private val onCommand: (OperatorCommand) -> Unit,
+    private val onLink: (Boolean) -> Unit,
+    private val onError: (String) -> Unit,
+) {
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val mutex = Mutex()
+    private val generation = AtomicInteger(0)
+
+    private var factory: PeerConnectionFactory? = null
+    private var egl: EglBase? = null
+    private var audioModule: JavaAudioDeviceModule? = null
+    private var pc: PeerConnection? = null
+    private var channel: DataChannel? = null
+    private var session: String? = null
+    private var capturer: Camera2Capturer? = null
+    private var surfaceHelper: SurfaceTextureHelper? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+    private var videoSender: RtpSender? = null
+    private val candidates = CandidateBuffer<IceCandidate>()
+    private val early = mutableMapOf<String, MutableList<IceCandidate>>()
+
+    var facing: String = "back"
+        private set
+    var quality: String = "thumb"
+        private set
+    var micOn: Boolean = true
+        private set
+    private var previousBytes = 0.0
+    private var previousMs = 0L
+    private var latestMedia = MediaSample(
+        cam = "back",
+        quality = "thumb",
+        mic = true,
+        rttMs = 0,
+        bitrateKbps = 0,
+        fps = 0,
+        width = 0,
+        height = 0,
+        lossPct = 0.0,
+    )
+
+    fun media(): MediaSample = latestMedia
+
+    fun onSignal(message: SignalMessage) {
+        when (message) {
+            is OfferSignal -> accept(message.session, message.sdp)
+            is CandidateSignal -> {
+                if (message.from != "operator") return
+                val init = IceCandidate(message.sdpMid ?: "", message.sdpMLineIndex ?: 0, message.candidate)
+                takeCandidate(message.session, init)
+            }
+            is ByeSignal -> {
+                if (message.session == session) {
+                    hangup(sendBye = false)
+                    onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                    onLink(false)
+                }
+            }
+            is AnswerSignal -> Unit
+        }
+    }
+
+    fun accept(sessionId: String, sdp: String) {
+        val ticket = generation.incrementAndGet()
+        scope.launch {
+            mutex.withLock {
+                if (ticket != generation.get()) return@withLock
+                try {
+                    acceptLocked(ticket, sessionId, sdp)
+                } catch (error: Exception) {
+                    Log.e(TAG, "answer failed", error)
+                    onError("I couldn't answer the call.")
+                    if (ticket == generation.get()) {
+                        releasePeer()
+                        onLink(false)
+                        onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                    }
+                }
+            }
+        }
+    }
+
+    fun sendTelemetry(message: TelemetryMessage) = sendJson(telemetryJson(message).toString())
+
+    fun sendEvent(kind: String) = sendJson(eventJson(kind).toString())
+
+    fun hangup(sendBye: Boolean = true) {
+        val current = session
+        generation.incrementAndGet()
+        if (sendBye && current != null) onSignal(ByeSignal(current))
+        scope.launch { mutex.withLock { releasePeer() } }
+    }
+
+    suspend fun close() {
+        generation.incrementAndGet()
+        withContext(dispatcher) {
+            mutex.withLock {
+                releasePeer()
+                audioModule?.release()
+                audioModule = null
+                factory?.dispose()
+                factory = null
+                egl?.release()
+                egl = null
+                restoreAudioRoute()
+            }
+        }
+        scope.cancel()
+    }
+
+    suspend fun audioLevel(): Double = withContext(dispatcher) {
+        inboundAudioLevel(readStats())
+    }
+
+    suspend fun refreshMedia() {
+        withContext(dispatcher) {
+            val rows = readStats()
+            val now = System.currentTimeMillis()
+            val read = readOutboundVideo(rows, previousBytes, previousMs, now)
+            previousBytes = read.bytes
+            previousMs = now
+            latestMedia = MediaSample(
+                cam = facing,
+                quality = quality,
+                mic = micOn,
+                rttMs = read.stats.rttMs,
+                bitrateKbps = read.stats.bitrateKbps,
+                fps = read.stats.fps,
+                width = read.stats.width,
+                height = read.stats.height,
+                lossPct = read.stats.lossPct,
+            )
+        }
+    }
+
+    private suspend fun acceptLocked(ticket: Int, sessionId: String, sdp: String) {
+        releasePeer()
+        if (ticket != generation.get()) return
+        session = sessionId
+        candidates.reset()
+        ensureFactory()
+        val ice = loadIce()
+        if (ticket != generation.get()) return
+
+        val connection = factory?.createPeerConnection(
+            PeerConnection.RTCConfiguration(ice).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            },
+            observer(sessionId),
+        ) ?: error("peer connection")
+        pc = connection
+        routeToSpeaker()
+
+        connection.setRemote(SessionDescription(SessionDescription.Type.OFFER, sdp))
+        if (ticket != generation.get()) return
+        startCapture()
+        val localStreamIds = listOf("kevin")
+        videoTrack?.let { videoSender = connection.addTrack(it, localStreamIds) }
+        audioTrack?.let { connection.addTrack(it, localStreamIds) }
+        applyQuality(quality)
+
+        val queued = (early.remove(sessionId) ?: emptyList()) + candidates.flush()
+        for (candidate in queued) connection.addIceCandidate(candidate)
+
+        val answer = connection.createLocalAnswer()
+        connection.setLocal(answer)
+        if (ticket != generation.get()) return
+        onSignal(AnswerSignal(sessionId, answer.description))
+    }
+
+    private fun observer(sessionId: String) = object : PeerConnection.Observer {
+        override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            if (session != sessionId) return
+            if (state == PeerConnection.IceConnectionState.FAILED) {
+                onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                onLink(false)
+            }
+        }
+        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
+        override fun onIceCandidate(candidate: IceCandidate?) {
+            if (candidate == null || session != sessionId) return
+            onSignal(
+                CandidateSignal(
+                    session = sessionId,
+                    from = "robot",
+                    candidate = candidate.sdp,
+                    sdpMid = candidate.sdpMid,
+                    sdpMLineIndex = candidate.sdpMLineIndex,
+                ),
+            )
+        }
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+        override fun onAddStream(stream: org.webrtc.MediaStream?) = Unit
+        override fun onRemoveStream(stream: org.webrtc.MediaStream?) = Unit
+        override fun onDataChannel(incoming: DataChannel?) {
+            if (incoming == null || incoming.label() != DATA_CHANNEL_LABEL || session != sessionId) return
+            channel = incoming
+            incoming.registerObserver(dataObserver(incoming))
+        }
+        override fun onRenegotiationNeeded() = Unit
+    }
+
+    private fun dataObserver(incoming: DataChannel) = object : DataChannel.Observer {
+        override fun onBufferedAmountChange(previousAmount: Long) = Unit
+        override fun onStateChange() {
+            when (incoming.state()) {
+                DataChannel.State.OPEN -> onLink(true)
+                DataChannel.State.CLOSED, DataChannel.State.CLOSING -> {
+                    onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                    onLink(false)
+                }
+                else -> Unit
+            }
+        }
+        override fun onMessage(buffer: DataChannel.Buffer?) {
+            if (buffer == null) return
+            val bytes = ByteArray(buffer.data.remaining())
+            buffer.data.get(bytes)
+            val command = runCatching {
+                parseOperatorCommand(Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)))
+            }.getOrNull() ?: return
+            when (command) {
+                is dev.kevintherover.robot.protocol.QualityCommand -> {
+                    quality = command.level
+                    scope.launch { applyQuality(command.level) }
+                }
+                is dev.kevintherover.robot.protocol.MicCommand -> setMic(command.on)
+                is dev.kevintherover.robot.protocol.CamCommand -> switchFacing(command.facing)
+                is dev.kevintherover.robot.protocol.PingCommand -> sendJson(pongJson(command.ts).toString())
+                else -> Unit
+            }
+            onCommand(command)
+        }
+    }
+
+    private fun takeCandidate(sessionId: String, candidate: IceCandidate) {
+        scope.launch {
+            mutex.withLock {
+                val connection = pc
+                if (sessionId != session || connection == null) {
+                    early.getOrPut(sessionId) { mutableListOf() }.add(candidate)
+                    return@withLock
+                }
+                val ready = candidates.push(candidate)
+                if (ready != null) connection.addIceCandidate(ready)
+            }
+        }
+    }
+
+    private suspend fun loadIce(): List<PeerConnection.IceServer> {
+        return try {
+            fetchIceServers(webBaseUrl, accessToken())
+        } catch (error: IceException) {
+            Log.e(TAG, "ice failed", error)
+            onError(error.message ?: "I couldn't fetch a path for the call.")
+            stunFallback()
+        } catch (error: Exception) {
+            Log.e(TAG, "ice failed", error)
+            onError("I couldn't fetch a path for the call. I'll try a direct path.")
+            stunFallback()
+        }
+    }
+
+    private fun ensureFactory() {
+        if (factory != null) return
+        val base = EglBase.create()
+        egl = base
+        val module = JavaAudioDeviceModule.builder(appContext)
+            .setUseHardwareAcousticEchoCanceler(true)
+            .setUseHardwareNoiseSuppressor(true)
+            .createAudioDeviceModule()
+        audioModule = module
+        PeerConnectionFactory.initialize(
+            PeerConnectionFactory.InitializationOptions.builder(appContext)
+                .setEnableInternalTracer(false)
+                .createInitializationOptions(),
+        )
+        factory = PeerConnectionFactory.builder()
+            .setAudioDeviceModule(module)
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(base.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(base.eglBaseContext))
+            .createPeerConnectionFactory()
+    }
+
+    private fun startCapture() {
+        val peerFactory = factory ?: return
+        val enumerator = Camera2Enumerator(appContext)
+        val cameraName = cameraName(enumerator, facing) ?: enumerator.deviceNames.firstOrNull()
+        if (cameraName == null) {
+            onError("I couldn't open the camera. I'll still take commands.")
+        } else {
+            try {
+                val helper = SurfaceTextureHelper.create("kevin-capture", egl?.eglBaseContext)
+                val source = peerFactory.createVideoSource(false)
+                val camera = Camera2Capturer(appContext, cameraName, cameraEvents)
+                camera.initialize(helper, appContext, source.capturerObserver)
+                val profile = captureProfile(quality)
+                camera.startCapture(profile.width, profile.height, profile.frameRate)
+                val track = peerFactory.createVideoTrack("kevin-video", source)
+                surfaceHelper = helper
+                videoSource = source
+                capturer = camera
+                videoTrack = track
+            } catch (error: Exception) {
+                Log.e(TAG, "camera failed", error)
+                onError("I couldn't open the camera. I'll still take commands.")
+            }
+        }
+        try {
+            val constraints = MediaConstraints().apply {
+                optional.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
+                optional.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
+                optional.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+            }
+            val source = peerFactory.createAudioSource(constraints)
+            val track = peerFactory.createAudioTrack("kevin-audio", source)
+            track.setEnabled(micOn)
+            audioSource = source
+            audioTrack = track
+        } catch (error: Exception) {
+            Log.e(TAG, "microphone failed", error)
+            onError("I couldn't open the microphone. I'll still take commands.")
+        }
+    }
+
+    private fun switchFacing(next: String) {
+        if (next != "front" && next != "back") return
+        facing = next
+        val camera = capturer ?: return
+        val enumerator = Camera2Enumerator(appContext)
+        val name = cameraName(enumerator, next) ?: return
+        camera.switchCamera(
+            object : CameraVideoCapturer.CameraSwitchHandler {
+                override fun onCameraSwitchDone(isFrontCamera: Boolean) = Unit
+                override fun onCameraSwitchError(errorDescription: String?) {
+                    Log.e(TAG, "camera switch $errorDescription")
+                    onError("I couldn't turn the camera around.")
+                }
+            },
+            name,
+        )
+    }
+
+    private fun setMic(on: Boolean) {
+        micOn = on
+        audioTrack?.setEnabled(on)
+    }
+
+    private fun applyQuality(level: String) {
+        val camera = capturer
+        val profile = captureProfile(level)
+        if (camera != null) {
+            try {
+                camera.changeCaptureFormat(profile.width, profile.height, profile.frameRate)
+            } catch (error: Exception) {
+                Log.e(TAG, "capture format failed", error)
+                if (level == "full") {
+                    runCatching {
+                        camera.changeCaptureFormat(FULL_FALLBACK.width, FULL_FALLBACK.height, FULL_FALLBACK.frameRate)
+                    }.onFailure { onError("I couldn't change the picture size.") }
+                } else {
+                    onError("I couldn't change the picture size.")
+                }
+            }
+        }
+        val sender = videoSender ?: return
+        val params = sender.parameters
+        val encodings = params.encodings
+        if (encodings.isEmpty()) return
+        encodings[0].maxBitrateBps = profile.maxBitrate
+        encodings[0].maxFramerate = profile.frameRate
+        sender.parameters = params
+    }
+
+    private fun sendJson(text: String) {
+        val open = channel
+        if (open == null || open.state() != DataChannel.State.OPEN) return
+        val buffer = DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8)), false)
+        open.send(buffer)
+    }
+
+    private suspend fun readStats(): List<StatRecord> {
+        val connection = pc ?: return emptyList()
+        return suspendCancellableCoroutine { cont ->
+            connection.getStats { report ->
+                val rows = report.statsMap.values.map { stat ->
+                    StatRecord(
+                        type = stat.type,
+                        kind = stat.members["kind"] as? String,
+                        bytesSent = stat.members["bytesSent"].asDouble(),
+                        framesPerSecond = stat.members["framesPerSecond"].asDouble(),
+                        frameWidth = stat.members["frameWidth"].asDouble(),
+                        frameHeight = stat.members["frameHeight"].asDouble(),
+                        roundTripTime = stat.members["roundTripTime"].asDouble(),
+                        fractionLost = stat.members["fractionLost"].asDouble(),
+                        audioLevel = stat.members["audioLevel"].asDouble(),
+                    )
+                }
+                if (cont.isActive) cont.resume(rows)
+            }
+        }
+    }
+
+    private fun releasePeer() {
+        channel?.unregisterObserver()
+        channel?.close()
+        channel = null
+        runCatching { capturer?.stopCapture() }
+        capturer?.dispose()
+        capturer = null
+        videoTrack?.dispose()
+        videoTrack = null
+        videoSource?.dispose()
+        videoSource = null
+        surfaceHelper?.dispose()
+        surfaceHelper = null
+        audioTrack?.dispose()
+        audioTrack = null
+        audioSource?.dispose()
+        audioSource = null
+        videoSender = null
+        pc?.close()
+        pc?.dispose()
+        pc = null
+        session = null
+        candidates.reset()
+        previousBytes = 0.0
+        previousMs = 0L
+        restoreAudioRoute()
+        onLink(false)
+    }
+
+    private fun routeToSpeaker() {
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        if (Build.VERSION.SDK_INT >= 31) {
+            val speaker = audioManager.availableCommunicationDevices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }
+            if (speaker != null) audioManager.setCommunicationDevice(speaker)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = true
+        }
+    }
+
+    private fun restoreAudioRoute() {
+        audioManager.mode = AudioManager.MODE_NORMAL
+        if (Build.VERSION.SDK_INT >= 31) audioManager.clearCommunicationDevice()
+    }
+
+    private fun cameraName(enumerator: Camera2Enumerator, want: String): String? {
+        return enumerator.deviceNames.firstOrNull { name ->
+            if (want == "front") enumerator.isFrontFacing(name) else enumerator.isBackFacing(name)
+        }
+    }
+
+    private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
+        override fun onCameraError(errorDescription: String?) {
+            Log.e(TAG, "camera $errorDescription")
+            onError("I couldn't open the camera. I'll still take commands.")
+        }
+        override fun onCameraDisconnected() = Unit
+        override fun onCameraFreezed(errorDescription: String?) {
+            Log.e(TAG, "camera frozen $errorDescription")
+        }
+        override fun onCameraOpening(cameraName: String?) = Unit
+        override fun onFirstFrameAvailable() = Unit
+        override fun onCameraClosed() = Unit
+    }
+
+    private companion object {
+        const val TAG = "Kevin"
+    }
+}
+
+private fun Any?.asDouble(): Double? = (this as? Number)?.toDouble()
+
+private suspend fun PeerConnection.setRemote(description: SessionDescription) {
+    suspendCancellableCoroutine { cont ->
+        setRemoteDescription(
+            object : org.webrtc.SdpObserver {
+                override fun onSetSuccess() { if (cont.isActive) cont.resume(Unit) }
+                override fun onSetFailure(error: String?) {
+                    if (cont.isActive) cont.resumeWithException(IllegalStateException(error ?: "remote description"))
+                }
+                override fun onCreateSuccess(description: SessionDescription?) = Unit
+                override fun onCreateFailure(error: String?) = Unit
+            },
+            description,
+        )
+    }
+}
+
+private suspend fun PeerConnection.setLocal(description: SessionDescription) {
+    suspendCancellableCoroutine { cont ->
+        setLocalDescription(
+            object : org.webrtc.SdpObserver {
+                override fun onSetSuccess() { if (cont.isActive) cont.resume(Unit) }
+                override fun onSetFailure(error: String?) {
+                    if (cont.isActive) cont.resumeWithException(IllegalStateException(error ?: "local description"))
+                }
+                override fun onCreateSuccess(description: SessionDescription?) = Unit
+                override fun onCreateFailure(error: String?) = Unit
+            },
+            description,
+        )
+    }
+}
+
+private suspend fun PeerConnection.createLocalAnswer(): SessionDescription {
+    return suspendCancellableCoroutine { cont ->
+        createAnswer(
+            object : org.webrtc.SdpObserver {
+                override fun onCreateSuccess(description: SessionDescription?) {
+                    if (description != null && cont.isActive) cont.resume(description)
+                    else if (cont.isActive) cont.resumeWithException(IllegalStateException("empty answer"))
+                }
+                override fun onCreateFailure(error: String?) {
+                    if (cont.isActive) cont.resumeWithException(IllegalStateException(error ?: "create answer"))
+                }
+                override fun onSetSuccess() = Unit
+                override fun onSetFailure(error: String?) = Unit
+            },
+            MediaConstraints(),
+        )
+    }
+}

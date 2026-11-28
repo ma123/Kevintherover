@@ -1,6 +1,6 @@
 # Protocol
 
-This is the wire contract between mission control, the phone, and the motor board. The TypeScript shapes live in `web/lib/protocol.ts`. The Android app will mirror them. Robot-reported numbers are for the live call only. They are not written into the database.
+This is the wire contract between mission control, the phone, and the motor board. The TypeScript shapes live in `web/lib/protocol.ts`. The phone mirrors them in `android/app/src/main/java/dev/kevintherover/robot/protocol/Wire.kt`. Robot-reported numbers are for the live call only. They are not written into the database.
 
 ## Signaling
 

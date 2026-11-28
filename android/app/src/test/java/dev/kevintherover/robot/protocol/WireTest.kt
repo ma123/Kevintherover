@@ -1,0 +1,67 @@
+package dev.kevintherover.robot.protocol
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WireTest {
+    private val session = "6b1e0b3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+
+    @Test
+    fun parsesOfferAndCandidate() {
+        val offer = parseSignal(Json.parseToJsonElement("""{"type":"offer","session":"$session","sdp":"v=0"}"""))
+        assertTrue(offer is OfferSignal)
+        assertEquals("v=0", (offer as OfferSignal).sdp)
+
+        val candidate = parseSignal(
+            Json.parseToJsonElement(
+                """{"type":"candidate","session":"$session","from":"operator","candidate":"candidate:1","sdpMid":"0","sdpMLineIndex":0}""",
+            ),
+        )
+        assertTrue(candidate is CandidateSignal)
+        assertEquals("operator", (candidate as CandidateSignal).from)
+        assertEquals(0, candidate.sdpMLineIndex)
+    }
+
+    @Test
+    fun rejectsASessionThatIsNotAUuid() {
+        assertNull(parseSignal(Json.parseToJsonElement("""{"type":"bye","session":"nope"}""")))
+        assertNull(parseSignal(Json.parseToJsonElement("""{"type":"offer","session":"$session"}""")))
+    }
+
+    @Test
+    fun clampsDriveAndKeepsOtherCommands() {
+        val drive = parseOperatorCommand(Json.parseToJsonElement("""{"t":"drive","l":140,"r":-3.2}"""))
+        assertEquals(DriveCommand(100, -3), drive)
+        assertEquals(
+            QualityCommand("thumb"),
+            parseOperatorCommand(Json.parseToJsonElement("""{"t":"quality","level":"thumb"}""")),
+        )
+        assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"cam","facing":"side"}""")))
+        assertEquals(0, clampDrive(Double.NaN))
+    }
+
+    @Test
+    fun telemetryOmitsGroupsThePhoneDoesNotHave() {
+        val json = telemetryJson(TelemetryMessage(ts = 10, uptimeS = 4))
+        assertEquals("telemetry", json["t"]?.jsonPrimitive?.content)
+        assertEquals(4L, json["uptimeS"]?.jsonPrimitive?.content?.toLong())
+        assertFalse(json.containsKey("gps"))
+        assertFalse(json.containsKey("phone"))
+    }
+
+    @Test
+    fun answerJsonUsesTheSignalShape() {
+        val json = signalJson(AnswerSignal(session, "v=0"))
+        assertEquals("answer", json["type"]?.jsonPrimitive?.content)
+        assertEquals(session, json["session"]?.jsonPrimitive?.content)
+        assertEquals("v=0", json["sdp"]?.jsonPrimitive?.content)
+        assertNull(json["from"]?.jsonPrimitive?.booleanOrNull)
+    }
+}
