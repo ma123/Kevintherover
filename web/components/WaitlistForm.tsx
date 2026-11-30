@@ -58,8 +58,8 @@ export function WaitlistForm() {
         Follow the mission
       </h2>
       <p className="mt-3 max-w-xl text-lg leading-relaxed">
-        Leave an email. I don&apos;t write often. When the date is real, you&apos;ll
-        hear it from me.
+        Leave an email. I&apos;ll send one note to confirm. After that I don&apos;t
+        write often. When the date is real, you&apos;ll hear it from me.
       </p>
       <div className="absolute -left-[9999px] h-0 overflow-hidden" aria-hidden="true">
         <label htmlFor="company">Company</label>
@@ -87,9 +87,13 @@ export function WaitlistForm() {
         />
         </div>
         <button type="submit" className={buttonClass} disabled={pending}>
-          {pending ? "Writing it down..." : "Count me in"}
+          {pending ? "Sending the note..." : "Count me in"}
         </button>
       </div>
+      <p className="mt-4 max-w-xl text-sm leading-relaxed">
+        By sending this, you ask for mission notes by email. You can unsubscribe
+        any time.
+      </p>
       {message ? (
         <p className="mt-4 text-base" role="status">
           {message}

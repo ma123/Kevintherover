@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { brevoConfigFromEnv, subscribeNewsletter } from "@/lib/brevo";
 import { normalizeEmail } from "@/lib/email";
 import { originAllowed } from "@/lib/origin";
 import { allowWaitlist } from "@/lib/rate-limit";
+import { newsletterRedirectUrl } from "@/lib/site";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { waitlistMessages, type WaitlistCode } from "@/lib/waitlist";
 
@@ -84,20 +86,28 @@ export async function POST(request: Request) {
     return respond(request, submission.asJson, 400, "invalid");
   }
 
-  const admin = createAdminClient();
-  if (!admin) {
-    console.error("waitlist insert skipped: Supabase service role is not configured");
+  const brevo = brevoConfigFromEnv(process.env, newsletterRedirectUrl());
+  if (!brevo) {
+    console.error("newsletter signup skipped: Brevo is not configured");
     return respond(request, submission.asJson, 503, "offline");
   }
 
-  const { error } = await admin.from("waitlist").insert({ email, source: "landing" });
-  if (error) {
-    if (error.code === "23505") {
-      return respond(request, submission.asJson, 200, "already");
-    }
-    console.error("waitlist insert failed", error);
-    return respond(request, submission.asJson, 500, "down");
+  const signup = await subscribeNewsletter({ email, config: brevo });
+  if (!signup.ok) {
+    console.error("brevo newsletter failed", signup.status, signup.code);
+    return respond(request, submission.asJson, 502, "down");
   }
 
-  return respond(request, submission.asJson, 200, "ok");
+  const admin = createAdminClient();
+  if (!admin) {
+    console.info("waitlist insert skipped: Supabase service role is not configured");
+  } else {
+    const { error } = await admin.from("waitlist").insert({ email, source: "landing" });
+    if (error && error.code !== "23505") {
+      console.error("waitlist insert failed", error);
+    }
+  }
+
+  const code: WaitlistCode = signup.status === "already" ? "already" : "ok";
+  return respond(request, submission.asJson, 200, code);
 }
