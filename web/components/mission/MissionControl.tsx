@@ -378,14 +378,11 @@ export function MissionControl({
           >
             <div className="space-y-5">
               <div>
-                <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-field">
-                  {robots.length === 0 ? "The garage is empty" : "One more for the fleet"}
-                </p>
                 <h2
                   id="add-robot-title"
-                  className="mt-2 font-display text-3xl font-semibold leading-none tracking-tight md:text-4xl"
+                  className="font-display text-3xl font-semibold leading-none tracking-tight md:text-4xl"
                 >
-                  {robots.length === 0 ? "Add your first robot" : "Add a robot"}
+                  Add robot
                 </h2>
                 <p className="mt-3 max-w-lg text-lg leading-relaxed">
                   Wake an old Android phone, and its picture, map, and telemetry show up here.
