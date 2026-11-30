@@ -1,17 +1,13 @@
 import type { TelemetryMessage } from "@/lib/protocol";
+import { extraReadings, telemetryGroups, type Tone } from "@/lib/telemetry-view";
 
-function line(label: string, value: string) {
-  return (
-    <div key={label} className="flex items-baseline justify-between gap-3 border-b border-ink/15 py-1">
-      <dt className="text-sm">{label}</dt>
-      <dd className="text-right font-display text-sm font-semibold">{value}</dd>
-    </div>
-  );
-}
+export const toneClass: Record<Tone, string> = {
+  ok: "bg-white/60",
+  warn: "bg-sun/45",
+  bad: "bg-rust/45",
+};
 
-function volts(millivolts: number): string {
-  return `${(millivolts / 1000).toFixed(1)} V`;
-}
+const toneLabel: Record<Tone, string> = { ok: "", warn: "Check", bad: "Act now" };
 
 export function TelemetryPanel({
   telemetry,
@@ -20,37 +16,43 @@ export function TelemetryPanel({
   telemetry: TelemetryMessage | null;
   pingMs: number | null;
 }) {
-  const gps = telemetry?.gps;
-  const motion = telemetry?.motion;
-  const phone = telemetry?.phone;
-  const net = telemetry?.net;
-  const env = telemetry?.env;
-  const board = telemetry?.board;
-  const media = telemetry?.media;
-  const rows: [string, string][] = [
-    ["Fix", gps ? (gps.fix ? "Yes" : "No") : "—"],
-    ["Position", gps ? `${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` : "—"],
-    ["Speed", gps ? `${gps.speed.toFixed(1)} m/s` : "—"],
-    ["Heading", motion ? `${Math.round(motion.heading)}°` : "—"],
-    ["Tilt", motion ? `${Math.round(motion.pitch)}° / ${Math.round(motion.roll)}°` : "—"],
-    ["Phone", phone ? `${Math.round(phone.battery)}%${phone.charging ? " charging" : ""}` : "—"],
-    ["Phone temp", phone ? `${phone.batteryTempC.toFixed(0)}°C · ${phone.thermal}` : "—"],
-    ["Network", net ? `${net.type} · ${net.signalDbm} dBm · ${net.level}/4` : "—"],
-    ["Carrier", net?.operator || "—"],
-    ["Light", env ? `${Math.round(env.lux)} lux` : "—"],
-    ["Pressure", env ? `${env.pressureHpa.toFixed(0)} hPa` : "—"],
-    ["BLE", board ? `${board.ble} · ${board.profile}` : "—"],
-    ["Motor pack", board ? volts(board.motorMv) : "—"],
-    ["Picture", media ? `${media.quality} · ${media.width}×${media.height} · ${media.fps} fps` : "—"],
-    ["Link", media ? `${media.bitrateKbps} kbps · ${media.lossPct}% loss` : "—"],
-    ["RTT", pingMs !== null ? `${pingMs} ms` : media ? `${media.rttMs} ms` : "—"],
-    ["Uptime", telemetry?.uptimeS !== undefined ? `${telemetry.uptimeS}s` : "—"],
-  ];
+  const groups = telemetryGroups(telemetry, pingMs);
+  const extra = extraReadings(telemetry);
 
   return (
-    <section className="border-2 border-ink bg-cream p-4">
-      <h2 className="font-display text-xl font-semibold">Telemetry</h2>
-      <dl className="mt-2">{rows.map(([label, value]) => line(label, value))}</dl>
+    <section className="border-2 border-ink bg-cream p-4" aria-labelledby="telemetry-title">
+      <h2 id="telemetry-title" className="font-display text-xl font-semibold">
+        Telemetry
+      </h2>
+      <div className="mt-3 space-y-4">
+        {groups.map((group) => (
+          <div key={group.title}>
+            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/75">{group.title}</h3>
+            <dl className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {group.rows.map((row) => (
+                <div key={row.label} className={`border border-ink px-2.5 py-1.5 ${toneClass[row.tone]}`}>
+                  <dt className="text-xs text-ink/80">
+                    {row.label}
+                    {row.tone !== "ok" ? <span className="sr-only"> ({toneLabel[row.tone]})</span> : null}
+                  </dt>
+                  <dd className="font-display text-sm font-semibold tabular-nums">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+      <details className="mt-4 text-sm">
+        <summary className="cursor-pointer font-semibold">All sensors</summary>
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+          {extra.map((row) => (
+            <div key={row.label} className="flex justify-between gap-2 border-b border-ink/15 py-0.5">
+              <dt>{row.label}</dt>
+              <dd className="text-right font-display font-semibold tabular-nums">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </section>
   );
 }

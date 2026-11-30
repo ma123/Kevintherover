@@ -68,3 +68,28 @@ footer :focus-visible {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* On-screen joystick: only where a finger is the main pointer. */
+.touch-only {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .touch-only {
+    display: block;
+  }
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  border: 2px solid var(--color-ink);
+  border-bottom-width: 3px;
+  background: #fffdf7;
+  padding: 0 0.35em;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.5;
+}

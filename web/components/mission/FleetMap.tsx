@@ -51,7 +51,8 @@ export function FleetMap({
 }) {
   const points = markers.map((marker) => [marker.lat, marker.lon] as [number, number]);
   return (
-    <div className="h-64 overflow-hidden border-2 border-ink lg:h-72">
+    // isolate + z-0: Leaflet panes use z-index 400+, which would otherwise paint over the sticky header.
+    <div className="relative isolate z-0 h-64 overflow-hidden lg:h-72">
       <MapContainer
         center={[48.6, 19.5]}
         zoom={7}

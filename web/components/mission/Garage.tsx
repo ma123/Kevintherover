@@ -18,29 +18,58 @@ function Notice({ result }: { result: ActionResult }) {
   );
 }
 
-export function AddRobotForm() {
-  const [result, action, pending] = useActionState(claimRobot, null);
+/**
+ * Pair a phone by the code on its screen. `hero` is the big first-robot version;
+ * the default is the compact one under the fleet strip.
+ */
+export function AddRobotForm({ hero = false, onPaired }: { hero?: boolean; onPaired?: () => void }) {
+  const [result, action, pending] = useActionState(async (previous: ActionResult, data: FormData) => {
+    const next = await claimRobot(previous, data);
+    if (next?.ok) onPaired?.();
+    return next;
+  }, null);
+  const fieldId = hero ? "code-hero" : "code";
+  const hintId = `${fieldId}-hint`;
   return (
-    <form action={action} className="border-2 border-ink bg-cream p-4">
-      <h2 className="font-display text-xl font-semibold">Add robot</h2>
-      <p className="mt-1 text-sm">The phone shows a 6-character code for 15 minutes.</p>
-      <label htmlFor="code" className="mt-3 block text-sm font-semibold">
+    <form action={action} className={`border-2 border-ink bg-white/60 ${hero ? "p-5" : "p-4"}`}>
+      {hero ? null : (
+        <>
+          <h2 className="font-display text-xl font-semibold">Add robot</h2>
+          <p className="mt-1 text-sm">Open the app on the phone. It shows a 6-character code for 15 minutes.</p>
+        </>
+      )}
+      <label htmlFor={fieldId} className={`block text-sm font-semibold ${hero ? "" : "mt-3"}`}>
         Pairing code
       </label>
-      <input
-        key={result?.ok ? "cleared" : "code"}
-        id="code"
-        name="code"
-        required
-        autoCapitalize="characters"
-        autoCorrect="off"
-        spellCheck={false}
-        maxLength={12}
-        className={`${fieldClass} mt-2 font-display text-2xl tracking-[0.3em] uppercase`}
-      />
-      <button type="submit" className={`${buttonClass} mt-3`} disabled={pending}>
-        {pending ? "Pairing..." : "Pair"}
-      </button>
+      <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+        <input
+          key={result?.ok ? "cleared" : "code"}
+          id={fieldId}
+          name="code"
+          required
+          inputMode="text"
+          autoComplete="off"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={8}
+          placeholder="K7M2XP"
+          aria-describedby={hintId}
+          className={`${fieldClass} min-w-0 flex-1 bg-cream font-display font-semibold uppercase tracking-[0.3em] placeholder:text-ink/30 ${
+            hero ? "h-16 text-3xl" : "text-2xl"
+          }`}
+        />
+        <button
+          type="submit"
+          className={`${buttonClass} ${hero ? "h-16 bg-ink px-8 text-lg text-cream hover:bg-sun hover:text-ink" : ""}`}
+          disabled={pending}
+        >
+          {pending ? "Pairing..." : "Pair"}
+        </button>
+      </div>
+      <p id={hintId} className="mt-2 text-xs text-ink/75">
+        Capital letters are added for you. Spaces and dashes are ignored. The code never has I, O, 0, or 1.
+      </p>
       <div className="mt-2">
         <Notice result={result} />
       </div>
