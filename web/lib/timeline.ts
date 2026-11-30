@@ -1,58 +1,232 @@
 /**
  * Public timeline. The list is the order of the build, starting at day 0.
- * status: "done" | "in-progress" | "upcoming"
+ * status: "done" (the tape is out) | "in-progress" (being built now) | "upcoming"
  * youtube: an 11-character id, or a youtube.com / youtu.be URL. Null until that tape exists.
+ *   The Play button shows only when this resolves to a real video.
+ * vertical: true for a Short (9:16), so the player is not letterboxed.
+ * when: the target month. Months are targets, not promises.
  */
 export type MilestoneStatus = "done" | "in-progress" | "upcoming";
 
+export type ChapterId = "waking" | "body" | "leaving" | "distance" | "crossing";
+
 export type Milestone = {
   title: string;
+  chapter: ChapterId;
   status: MilestoneStatus;
-  note?: string;
+  note: string;
+  when: string;
   youtube: string | null;
+  vertical?: boolean;
   finale?: boolean;
 };
+
+export type Chapter = {
+  id: ChapterId;
+  name: string;
+  dek: string;
+  when: string;
+};
+
+export const chapters: readonly Chapter[] = [
+  { id: "waking", name: "Waking up", dek: "A home on the internet, eyes, and a brain.", when: "Nov 2026 – Jan 2027" },
+  { id: "body", name: "A body", dek: "Plank, motors, and the first metres.", when: "Jan – Feb 2027" },
+  { id: "leaving", name: "Leaving home", dek: "No Wi-Fi, a new brain, the first 500 m.", when: "Mar 2027" },
+  { id: "distance", name: "Distance", dek: "Kilometres, breakdowns, and learning to think.", when: "Apr 2027" },
+  { id: "crossing", name: "The crossing", dek: "A date, a rehearsal, and the live mission.", when: "May – Jun 2027" },
+];
 
 export const milestones: Milestone[] = [
   {
     title: "Day 0: Intro",
+    chapter: "waking",
     status: "done",
     note: "An old phone, a map, and a ridiculous plan.",
-    youtube: null,
+    when: "Nov 2026",
+    youtube: "https://www.youtube.com/shorts/i3FkVd9z1nU",
+    vertical: true,
   },
   {
     title: "Server and a test: “I have a home on the internet”",
+    chapter: "waking",
     status: "in-progress",
     note: "The site, a login, a simulator in the browser, and the first connection.",
+    when: "Dec 2026",
     youtube: null,
   },
   {
     title: "The app: “I can see”",
+    chapter: "waking",
     status: "upcoming",
-    note: "The face wakes up, a pairing code, then the first picture from Kevin’s camera on the web. The phone in a window or in a hand. You watch from the other room. Cameras switch, and the first words come through.",
+    note: "The face wakes up, a pairing code, then the first picture from my camera on the web. Cameras switch, and the first words come through.",
+    when: "Dec 2026",
     youtube: null,
   },
   {
     title: "The brain: “I got a brain”",
+    chapter: "waking",
     status: "upcoming",
-    note: "An Arduino with BLE. The motors turn on a command from the web.",
+    note: "An Arduino with Bluetooth. The motors turn on a command from the web.",
+    when: "Jan 2027",
     youtube: null,
   },
-  { title: "Building the body", status: "upcoming", youtube: null },
-  { title: "First steps around the room", status: "upcoming", youtube: null },
-  { title: "The yard", status: "upcoming", youtube: null },
-  { title: "Far from home (LTE)", status: "upcoming", youtube: null },
-  { title: "A new brain (ESP32)", status: "upcoming", youtube: null },
-  { title: "The first 500 m", status: "upcoming", youtube: null },
-  { title: "1 km", status: "upcoming", youtube: null },
-  { title: "The repair", status: "upcoming", youtube: null },
-  { title: "2 to 3 km", status: "upcoming", youtube: null },
-  { title: "Kevin thinks (autonomy)", status: "upcoming", youtube: null },
-  { title: "Mission date announced", status: "upcoming", youtube: null },
-  { title: "Rehearsal", status: "upcoming", youtube: null },
-  { title: "THE MISSION, live", status: "upcoming", youtube: null, finale: true },
-  { title: "Build your own Kevin", status: "upcoming", youtube: null },
+  {
+    title: "Building the body",
+    chapter: "body",
+    status: "upcoming",
+    note: "A plank, two gearmotors, wheels, two batteries, and a lot of tape.",
+    when: "Jan 2027",
+    youtube: null,
+  },
+  {
+    title: "First steps around the room",
+    chapter: "body",
+    status: "upcoming",
+    note: "Wheels in the air first. Then the floor. Stop before anything else.",
+    when: "Feb 2027",
+    youtube: null,
+  },
+  {
+    title: "The yard",
+    chapter: "body",
+    status: "upcoming",
+    note: "Grass, sun, and the first time stop really matters.",
+    when: "Feb 2027",
+    youtube: null,
+  },
+  {
+    title: "Far from home (LTE)",
+    chapter: "leaving",
+    status: "upcoming",
+    note: "Past the gate the Wi-Fi ends. The SIM takes over.",
+    when: "Mar 2027",
+    youtube: null,
+  },
+  {
+    title: "A new brain (ESP32)",
+    chapter: "leaving",
+    status: "upcoming",
+    note: "The Arduino retires. Smaller, faster, fewer wires.",
+    when: "Mar 2027",
+    youtube: null,
+  },
+  {
+    title: "The first 500 m",
+    chapter: "leaving",
+    status: "upcoming",
+    note: "A real field road, and someone walking behind me.",
+    when: "Mar 2027",
+    youtube: null,
+  },
+  {
+    title: "1 km",
+    chapter: "distance",
+    status: "upcoming",
+    note: "A quarter of the way. The batteries start to have opinions.",
+    when: "Apr 2027",
+    youtube: null,
+  },
+  {
+    title: "The repair",
+    chapter: "distance",
+    status: "upcoming",
+    note: "Something will break. This is the episode where it does.",
+    when: "Apr 2027",
+    youtube: null,
+  },
+  {
+    title: "2 to 3 km",
+    chapter: "distance",
+    status: "upcoming",
+    note: "Most of the route, mud included.",
+    when: "Apr 2027",
+    youtube: null,
+  },
+  {
+    title: "Kevin thinks (autonomy)",
+    chapter: "distance",
+    status: "upcoming",
+    note: "Small decisions of my own: keep to the track, stop at the ditch.",
+    when: "Apr 2027",
+    youtube: null,
+  },
+  {
+    title: "Mission date announced",
+    chapter: "crossing",
+    status: "upcoming",
+    note: "The day goes in the calendar. The email list hears it first.",
+    when: "May 2027",
+    youtube: null,
+  },
+  {
+    title: "Rehearsal",
+    chapter: "crossing",
+    status: "upcoming",
+    note: "The full route with no audience. Every reason to turn back, written down.",
+    when: "May 2027",
+    youtube: null,
+  },
+  {
+    title: "THE MISSION, live",
+    chapter: "crossing",
+    status: "upcoming",
+    note: "3.9 km, live. For part of the route, viewers drive.",
+    when: "May 2027",
+    youtube: null,
+    finale: true,
+  },
+  {
+    title: "Build your own Kevin",
+    chapter: "crossing",
+    status: "upcoming",
+    note: "Parts, code, and how to turn your own old phone into one.",
+    when: "Jun 2027",
+    youtube: null,
+  },
 ];
+
+/** Milestones in a chapter, with their episode number (index in the full list). */
+export function milestonesInChapter(chapter: ChapterId): { item: Milestone; episode: number }[] {
+  return milestones
+    .map((item, episode) => ({ item, episode }))
+    .filter(({ item }) => item.chapter === chapter);
+}
+
+/** Episodes whose tape is out: status done and a playable video. */
+export function releasedCount(list: readonly Milestone[] = milestones): number {
+  return list.filter((item) => item.status === "done" && youtubeEmbedSrc(item.youtube)).length;
+}
+
+/** The newest episode with a playable tape, or null before the first one. */
+export function latestTape(
+  list: readonly Milestone[] = milestones,
+): { item: Milestone; episode: number; embed: string; watch: string } | null {
+  for (let episode = list.length - 1; episode >= 0; episode -= 1) {
+    const item = list[episode];
+    if (!item || item.status !== "done") continue;
+    const id = youtubeVideoId(item.youtube);
+    if (!id) continue;
+    return {
+      item,
+      episode,
+      embed: `https://www.youtube-nocookie.com/embed/${id}`,
+      watch: item.vertical
+        ? `https://www.youtube.com/shorts/${id}`
+        : `https://www.youtube.com/watch?v=${id}`,
+    };
+  }
+  return null;
+}
+
+/** The first episode still being built, or the first upcoming one. */
+export function nextEpisode(
+  list: readonly Milestone[] = milestones,
+): { item: Milestone; episode: number } | null {
+  const building = list.findIndex((item) => item.status === "in-progress");
+  const index = building >= 0 ? building : list.findIndex((item) => item.status === "upcoming");
+  const item = index >= 0 ? list[index] : undefined;
+  return item ? { item, episode: index } : null;
+}
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 

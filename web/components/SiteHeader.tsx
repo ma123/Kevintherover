@@ -17,14 +17,24 @@ export function SiteHeader({
           Kevin the Rover
         </Link>
         {action ?? (
-          <div className="flex items-center gap-4">
+          <nav aria-label="Main" className="flex items-center gap-3 sm:gap-5">
+            <Link href="/#timeline" className="hidden text-sm font-semibold sm:inline">
+              Timeline
+            </Link>
             <Link href="/articles" className="text-sm font-semibold">
               Articles
             </Link>
-            <Link href="/login" className="border-2 border-cream px-3 py-1.5 text-sm font-semibold">
-              Login
+            <Link
+              href="/#waitlist"
+              className="border-2 border-ink bg-sun px-3 py-1.5 text-sm font-semibold text-ink hover:bg-cream"
+            >
+              Follow
             </Link>
-          </div>
+            <Link href="/login" className="text-xs font-semibold text-cream/80 hover:text-cream">
+              <span className="sm:hidden">Login</span>
+              <span className="hidden sm:inline">Operator login</span>
+            </Link>
+          </nav>
         )}
       </div>
     </header>
