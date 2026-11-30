@@ -137,7 +137,7 @@ You can create the key now and add the variables when the Vercel project exists.
 
 ## 6. Vercel environment variables
 
-The web app reads these. Put them in `web/.env.local` for local dev (see `web/.env.example`) and on the Vercel project for deploy. Never prefix the service role key or the Cloudflare token with `NEXT_PUBLIC_`. Those prefixes ship the value to the browser.
+The web app reads these. Put them in `web/.env.local` for local dev (see `web/.env.example`) and on the Vercel project for deploy. Never prefix the service role key, the Cloudflare token, or the Brevo key with `NEXT_PUBLIC_`. Those prefixes ship the value to the browser.
 
 If the dashboard shows a publishable key (`sb_publishable_...`) instead of the legacy anon key, paste that value into `NEXT_PUBLIC_SUPABASE_ANON_KEY`. A new secret key can go in `SUPABASE_SERVICE_ROLE_KEY` the same way. The variable names stay as they are.
 
@@ -149,8 +149,19 @@ If the dashboard shows a publishable key (`sb_publishable_...`) instead of the l
 | `SUPABASE_SERVICE_ROLE_KEY` | no | Project Settings → API → service_role key |
 | `CLOUDFLARE_TURN_KEY_ID` | no | Cloudflare TURN key id |
 | `CLOUDFLARE_TURN_API_TOKEN` | no | Cloudflare TURN key API token |
+| `BREVO_API_KEY` | no | Brevo → SMTP & API → API keys. A key with contact access is enough. |
+| `BREVO_LIST_ID` | no | Contacts → Lists. The number in the list URL. |
+| `BREVO_DOI_TEMPLATE_ID` | no | Marketing → Templates. The number of the double opt-in template. |
 
-The anon key is public by design. Row-level security is what limits it. The service role key can read and write past those policies, including the waitlist. If it leaks, rotate it in the dashboard.
+The anon key is public by design. Row-level security is what limits it. The service role key can read and write past those policies, including the waitlist. If it leaks, rotate it in the dashboard. The Brevo key can add people to the newsletter. It stays on the server. If it leaks, delete it in Brevo and make a new one.
+
+The landing form does not send mail until all three Brevo values are set. In Brevo:
+
+1. Create a list for the mission notes. Copy the numeric id from the list URL into `BREVO_LIST_ID`.
+2. Create an API key and put it in `BREVO_API_KEY`.
+3. Create the confirmation template. Marketing → Templates → Create a template → Email. In advanced settings, set the tag to `optin` and activate the template. The button link is `{{ params.DOIurl }}`. Copy the template id into `BREVO_DOI_TEMPLATE_ID`.
+
+The form tells the person: "By sending this, you ask for mission notes by email. You can unsubscribe any time." Put that same sentence in the confirmation template, above the button. Brevo adds the address to the list only after they click. The click then opens the site at `/?waitlist=confirmed`. That address is the public site URL from the table above, or the Vercel production host when the site URL is empty.
 
 Android, in a later phase, gets `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `WEB_BASE_URL` from `android/local.properties` on the machine that builds the app. It uses the anon key, then an anonymous user token. It never gets the service role key.
 
@@ -199,7 +210,7 @@ npm run dev
 
 Open `http://localhost:3000`.
 
-On Vercel, set the Root Directory to `web` and the framework to Next.js. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are baked in at build time, so set them before the first deploy and redeploy if they change. The service role key and the Cloudflare token are read on the server for each request.
+On Vercel, set the Root Directory to `web` and the framework to Next.js. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are baked in at build time, so set them before the first deploy and redeploy if they change. The service role key, the Cloudflare token, and the Brevo key are read on the server for each request.
 
 Routes:
 
@@ -211,9 +222,9 @@ Routes:
 - `GET /api/ice` requires `Authorization: Bearer <supabase access token>`. It works for an operator and for a robot's anonymous user. With both Cloudflare variables set, it returns short-lived TURN credentials (ttl 86400). With either variable missing, it returns only `stun:stun.cloudflare.com:3478`. If Cloudflare is configured and the call fails, the route returns 502.
 - `/dev/robot` exists only in `next dev`. It is a second browser tab that pretends to be the phone.
 
-The waitlist allows 5 posts per IP address per 10 minutes, counted in memory on each server instance. A hidden `company` field is a honeypot: if it is filled, the route pretends the signup worked and stores nothing. A duplicate email gets an "already on the list" message. Open a magic link in the same browser that requested it, because the PKCE verifier lives in that browser.
+The newsletter form allows 5 posts per IP address per 10 minutes, counted in memory on each server instance. A hidden `company` field is a honeypot: if it is filled, the route pretends the signup worked and stores nothing. A real address is sent to Brevo's double opt-in endpoint. Brevo mails the confirmation. The address joins `BREVO_LIST_ID` only after that click. The same address is also written to `waitlist` when the service role key is set. That row is a local copy of the request. A Brevo duplicate gets an "already on the list" message. A duplicate row does not change the answer: if Brevo just sent a confirmation, the person still sees the check-your-inbox message. If Brevo accepts the address and the local insert fails for another reason, they still see that message. If any Brevo variable is missing, the form says the list is not plugged in. Open a magic link in the same browser that requested it, because the PKCE verifier lives in that browser.
 
-`cd web && npm test` checks the email, rate limit, pairing code, ICE, protocol, and drive helpers. `npm run build` and `npm run typecheck` check the app.
+`cd web && npm test` checks the email, Brevo signup, rate limit, pairing code, ICE, protocol, and drive helpers. `npm run build` and `npm run typecheck` check the app.
 
 ## 10. Try a call before the phone exists
 

@@ -53,6 +53,13 @@ export function absoluteUrl(path: string, origin: URL = resolveSiteUrl()): strin
   return new URL(path, origin).toString();
 }
 
+/** Where Brevo sends the person after they confirm the newsletter note. */
+export function newsletterRedirectUrl(origin: URL = resolveSiteUrl()): string {
+  const url = new URL("/", origin);
+  url.searchParams.set("waitlist", "confirmed");
+  return url.toString();
+}
+
 export function websiteJsonLd(origin: URL = resolveSiteUrl()) {
   return {
     "@context": "https://schema.org",
