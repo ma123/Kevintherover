@@ -1,7 +1,7 @@
 const PAIR_CODE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
 
 export function normalizePairCode(input: string): string | null {
-  const code = input.trim().toUpperCase();
+  const code = input.replace(/[\s-]+/g, "").toUpperCase();
   return PAIR_CODE.test(code) ? code : null;
 }
 

@@ -7,6 +7,11 @@ describe("normalizePairCode", () => {
     assert.equal(normalizePairCode("  ab3npq "), "AB3NPQ");
   });
 
+  it("ignores spaces and dashes people type between groups", () => {
+    assert.equal(normalizePairCode("AB3 NPQ"), "AB3NPQ");
+    assert.equal(normalizePairCode("ab3-npq"), "AB3NPQ");
+  });
+
   it("rejects letters that are easy to misread", () => {
     assert.equal(normalizePairCode("IIIIII"), null);
     assert.equal(normalizePairCode("ABCDE0"), null);

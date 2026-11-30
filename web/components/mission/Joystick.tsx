@@ -3,7 +3,17 @@
 import { useRef, useState } from "react";
 import type { Stick } from "@/lib/drive";
 
-export function Joystick({ onChange }: { onChange: (stick: Stick | null) => void }) {
+/**
+ * On-screen stick for touch screens. Keyboard and gamepad drive the same robot,
+ * so it is hidden from assistive tech and from mouse-only screens (see .touch-only).
+ */
+export function Joystick({
+  onChange,
+  disabled = false,
+}: {
+  onChange: (stick: Stick | null) => void;
+  disabled?: boolean;
+}) {
   const pad = useRef<HTMLDivElement>(null);
   const active = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -28,15 +38,14 @@ export function Joystick({ onChange }: { onChange: (stick: Stick | null) => void
     onChange(null);
   }
 
+  if (disabled) return null;
+
   return (
     <div
       ref={pad}
-      role="slider"
-      aria-label="Drive joystick"
-      aria-valuemin={-100}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(knob.y * 100)}
-      className="relative h-36 w-36 touch-none rounded-full border-2 border-ink bg-cream"
+      aria-hidden="true"
+      className="relative h-32 w-32 touch-none select-none rounded-full border-2 border-ink bg-cream/85"
+      onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         active.current = event.pointerId;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -54,7 +63,7 @@ export function Joystick({ onChange }: { onChange: (stick: Stick | null) => void
         style={{
           left: "50%",
           top: "50%",
-          transform: `translate(calc(-50% + ${knob.x * 46}px), calc(-50% + ${-knob.y * 46}px))`,
+          transform: `translate(calc(-50% + ${knob.x * 40}px), calc(-50% + ${-knob.y * 40}px))`,
         }}
       />
     </div>

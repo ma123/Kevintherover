@@ -15,13 +15,24 @@ import { formatWhen } from "@/lib/format";
 import { metersBetween } from "@/lib/sim-motion";
 import { eventCopy, type CameraFacing } from "@/lib/protocol";
 import type { LinkState } from "@/lib/rtc/snapshot";
+import {
+  clampSpeedLimit,
+  kmh,
+  motorTone,
+  phoneBatteryTone,
+  roundTrip,
+  rttTone,
+  trailMeters,
+  volts,
+  type Tone,
+} from "@/lib/telemetry-view";
 import type { MapMarker } from "@/components/mission/FleetMap";
 
 const FleetMap = dynamic(
   () => import("@/components/mission/FleetMap").then((mod) => mod.FleetMap),
   {
     ssr: false,
-    loading: () => <div className="h-64 border-2 border-ink bg-cream lg:h-72" />,
+    loading: () => <div className="h-64 bg-cream lg:h-72" />,
   },
 );
 
@@ -33,16 +44,34 @@ export type ListedRobot = {
 };
 
 const linkLabel: Record<LinkState, string> = {
-  offline: "Offline",
+  offline: "Asleep",
   connecting: "Connecting",
   live: "Live",
   reconnecting: "Reconnecting",
 };
 
 function dotClass(link: LinkState): string {
-  if (link === "live") return "bg-leaf";
+  if (link === "live") return "bg-mint";
   if (link === "connecting" || link === "reconnecting") return "bg-sun";
   return "bg-ink/30";
+}
+
+const hudTone: Record<Tone, string> = {
+  ok: "bg-ink/80 text-cream",
+  warn: "border-2 border-ink bg-sun text-ink",
+  bad: "border-2 border-ink bg-rust text-ink",
+};
+
+const SPEED_KEY = "kevin.speedLimit";
+/** After this long without talking, the microphone is released, so the browser's mic light goes off. */
+const MIC_IDLE_MS = 15_000;
+
+function readSpeedLimit(): number {
+  try {
+    return clampSpeedLimit(window.localStorage.getItem(SPEED_KEY));
+  } catch {
+    return 50;
+  }
 }
 
 export function MissionControl({
@@ -62,19 +91,45 @@ export function MissionControl({
   const [stick, setStick] = useState<Stick | null>(null);
   const [wheels, setWheels] = useState<DriveCommandValue>({ l: 0, r: 0 });
   const [hear, setHear] = useState(false);
-  const [facing, setFacing] = useState<CameraFacing>("back");
+  const [facings, setFacings] = useState<Record<string, CameraFacing>>({});
   const [talking, setTalking] = useState(false);
   const [talkError, setTalkError] = useState<string | null>(null);
   const [micTrack, setMicTrack] = useState<MediaStreamTrack | null>(null);
   const [trails, setTrails] = useState<Record<string, [number, number][]>>({});
+  const [stopNote, setStopNote] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const selected = robots.find((robot) => robot.id === selectedId) ?? null;
   const selectedSnap = selectedId ? snapshots.get(selectedId) : undefined;
+  const liveCount = robots.filter((robot) => snapshots.get(robot.id)?.link === "live").length;
 
+  useEffect(() => {
+    setLimitPct(readSpeedLimit());
+  }, []);
+
+  function changeLimit(value: number) {
+    const next = clampSpeedLimit(value);
+    setLimitPct(next);
+    try {
+      window.localStorage.setItem(SPEED_KEY, String(next));
+    } catch {
+      // Private mode or storage off: the limit still works for this visit.
+    }
+  }
+
+  // With one robot, put it on stage right away.
   useEffect(() => {
     if (selectedId && !robots.some((robot) => robot.id === selectedId)) {
       setSelectedId(null);
+      return;
     }
+    const only = robots.length === 1 ? robots[0] : undefined;
+    if (!selectedId && only) {
+      setSelectedId(only.id);
+      fleet.select(only.id);
+    }
+    // fleet is a fresh object each render; select only needs the latest manager.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [robots, selectedId]);
 
   useEffect(() => {
@@ -92,11 +147,27 @@ export function MissionControl({
   }, [selectedId, selectedSnap?.telemetry]);
 
   function choose(id: string) {
+    if (talking) void holdTalk(false);
+    const facing = facings[id] ?? "back";
     setSelectedId(id);
     setHear(false);
+    // Facing first, so select() sends this robot's own camera, not the last robot's.
+    fleet.setFacing(facing);
     fleet.select(id);
     fleet.setHear(false);
   }
+
+  function stopAll() {
+    fleet.stopAll();
+    setWheels({ l: 0, r: 0 });
+    setStopNote(liveCount === 1 ? "Stopped 1 robot" : `Stopped ${liveCount} robots`);
+  }
+
+  useEffect(() => {
+    if (!stopNote) return;
+    const timer = window.setTimeout(() => setStopNote(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [stopNote]);
 
   async function holdTalk(down: boolean) {
     if (!selectedId) return;
@@ -119,6 +190,22 @@ export function MissionControl({
     setTalking(down);
     fleet.setPtt(down);
   }
+
+  // Release the microphone after a quiet spell, and always on unmount.
+  useEffect(() => {
+    if (talking || !micTrack) return;
+    const timer = window.setTimeout(() => {
+      micTrack.stop();
+      void fleet.attachMic(null);
+      setMicTrack(null);
+    }, MIC_IDLE_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [talking, micTrack]);
+
+  const micRef = useRef<MediaStreamTrack | null>(null);
+  micRef.current = micTrack;
+  useEffect(() => () => micRef.current?.stop(), []);
 
   const talkRef = useRef(holdTalk);
   talkRef.current = holdTalk;
@@ -165,8 +252,7 @@ export function MissionControl({
       setWheels((current) => (current.l === 0 && current.r === 0 ? current : { l: 0, r: 0 }));
     },
     onStopAll() {
-      fleet.stopAll();
-      setWheels({ l: 0, r: 0 });
+      stopAll();
     },
   });
 
@@ -189,235 +275,434 @@ export function MissionControl({
     ];
   });
 
+  const telemetry = selectedSnap?.telemetry ?? null;
   const notice = selectedSnap?.event ? eventCopy(selectedSnap.event.kind) : null;
+  const facing: CameraFacing =
+    telemetry?.media?.cam ?? (selectedId ? (facings[selectedId] ?? "back") : "back");
+  const rtt = roundTrip(telemetry, selectedSnap?.pingMs ?? null);
+  const trail = selectedId ? (trails[selectedId] ?? []) : [];
+  const drivenKm = trailMeters(trail, metersBetween) / 1000;
+  const live = selectedSnap?.link === "live";
+
+  function setCamera(next: CameraFacing) {
+    if (!selectedId) return;
+    setFacings((current) => ({ ...current, [selectedId]: next }));
+    fleet.setFacing(next);
+  }
+
+  const header = (
+    <SiteHeader
+      wide
+      action={
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+          {robots.length > 0 ? (
+            <span className="hidden items-center gap-2 text-sm sm:inline-flex">
+              <span className={`h-2.5 w-2.5 rounded-full border border-ink ${liveCount ? "bg-mint" : "bg-cream/40"}`} />
+              {liveCount} live · {robots.length - liveCount} asleep
+            </span>
+          ) : null}
+          {email ? <span className="hidden text-sm text-cream/80 lg:inline">{email}</span> : null}
+          {robots.length > 0 ? (
+            <button
+              type="button"
+              onClick={stopAll}
+              className={`min-h-11 border-2 border-ink px-4 font-display text-sm font-semibold tracking-wide text-cream ${
+                stopNote ? "bg-ink" : "bg-[#9f1d1d] hover:bg-[#7f1717]"
+              }`}
+              aria-live="polite"
+            >
+              {stopNote ?? (liveCount > 0 ? `STOP ALL · ${liveCount}` : "STOP ALL")}
+            </button>
+          ) : null}
+          <form action={signOut}>
+            <button
+              type="submit"
+              className="min-h-11 border-2 border-cream px-3 text-sm font-semibold text-cream hover:bg-cream hover:text-ink"
+            >
+              Sign out
+            </button>
+          </form>
+        </div>
+      }
+    />
+  );
+
+  const alerts = (
+    <>
+      {loadError ? (
+        <p className="border-2 border-ink bg-rust px-3 py-2" role="alert">
+          {loadError}
+        </p>
+      ) : null}
+      {fleet.banner ? (
+        <p className="border-2 border-ink bg-rust px-3 py-2" role="alert">
+          {fleet.banner}
+        </p>
+      ) : null}
+      {talkError ? (
+        <p className="border-2 border-ink bg-rust px-3 py-2" role="alert">
+          {talkError}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (robots.length === 0) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        {header}
+        <main className="mx-auto grid w-full max-w-5xl flex-1 items-center gap-10 px-4 py-10 md:grid-cols-[1.4fr_1fr] md:py-14">
+          <div className="space-y-6">
+            {alerts}
+            <div>
+              <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-field">
+                Mission control
+              </p>
+              <h1 className="mt-2 font-display text-4xl font-semibold leading-none tracking-tight md:text-5xl">
+                Add your first robot
+              </h1>
+              <p className="mt-3 max-w-lg text-lg leading-relaxed">
+                The garage is empty. Wake an old Android phone, and its picture, map, and
+                telemetry show up here.
+              </p>
+            </div>
+            <ol className="space-y-2">
+              {[
+                ["Install the Kevin app", "on an Android 8 or newer phone with a camera, microphone, and Bluetooth."],
+                ["Open it.", "The face wakes up and shows a 6-character code. It lasts 15 minutes."],
+                ["Type the code below.", "The phone becomes yours."],
+              ].map(([title, body], index) => (
+                <li
+                  key={title}
+                  className={`flex items-start gap-3 border-2 border-ink px-4 py-3 ${index === 2 ? "bg-sun" : "bg-white/60"}`}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink font-display font-semibold text-cream">
+                    {index + 1}
+                  </span>
+                  <span>
+                    <strong>{title}</strong> {body}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <AddRobotForm hero />
+            {email ? <p className="text-sm text-ink/75">Signed in as {email}</p> : null}
+          </div>
+          <div className="mx-auto w-56 rounded-[28px] border-[3px] border-ink bg-ink px-3 pb-6 pt-4 shadow-[8px_8px_0_var(--color-field)]" aria-hidden="true">
+            <div className="flex h-80 flex-col items-center justify-center gap-6 rounded-2xl bg-mint">
+              <svg width="110" height="64" viewBox="0 0 120 70">
+                <rect x="28" y="6" width="14" height="24" rx="5" fill="#141414" />
+                <rect x="78" y="6" width="14" height="24" rx="5" fill="#141414" />
+                <path d="M30 46 Q60 70 90 46" fill="none" stroke="#141414" strokeWidth="7" strokeLinecap="round" />
+              </svg>
+              <div className="border-2 border-ink bg-cream px-3 py-2 text-center">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.12em]">Pair code</div>
+                <div className="font-display text-2xl font-semibold tracking-[0.2em]">K7M2XP</div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader
-        wide
-        action={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                fleet.stopAll();
-                setWheels({ l: 0, r: 0 });
-              }}
-              className="border-2 border-ink bg-[#9f1d1d] px-3 py-1.5 font-display text-sm font-semibold tracking-wide text-cream"
-            >
-              STOP ALL
-            </button>
-            <form action={signOut}>
+      {header}
+      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-3 py-4 sm:px-5">
+        <h1 className="sr-only">Mission control</h1>
+        {alerts}
+
+        <section aria-label="Fleet" className="flex gap-3 overflow-x-auto pb-1">
+          {robots.map((robot) => {
+            const snap = snapshots.get(robot.id);
+            const link = snap?.link ?? "offline";
+            const phone = snap?.telemetry?.phone;
+            const pressed = robot.id === selectedId;
+            return (
               <button
-                type="submit"
-                className="border-2 border-cream px-3 py-1.5 text-sm font-semibold text-cream"
+                key={robot.id}
+                type="button"
+                onClick={() => choose(robot.id)}
+                aria-pressed={pressed}
+                className={`flex w-64 shrink-0 items-center gap-3 border-2 border-ink p-2.5 text-left ${
+                  pressed ? "bg-ink text-cream shadow-[4px_4px_0_var(--color-sun)]" : "bg-white/60 hover:bg-sun/40"
+                }`}
               >
-                Sign out
+                <span className="relative h-12 w-20 shrink-0 overflow-hidden border-2 border-ink bg-ink">
+                  {snap?.stream && !pressed ? (
+                    <RobotVideo stream={snap.stream} muted className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="flex h-full items-center justify-center text-[11px] text-cream/70">
+                      {pressed ? "On stage" : linkLabel[link]}
+                    </span>
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2 font-display text-lg font-semibold">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full border border-ink ${dotClass(link)}`} />
+                    <span className="truncate">{robot.name}</span>
+                  </span>
+                  <span className="block truncate text-xs">
+                    {link === "offline"
+                      ? `Last seen ${formatWhen(robot.lastSeenAt)}`
+                      : `${linkLabel[link]}${phone ? ` · ${Math.round(phone.battery)}%` : ""}`}
+                  </span>
+                </span>
               </button>
-            </form>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setAdding((open) => !open)}
+            aria-expanded={adding}
+            aria-controls="add-robot"
+            className="flex w-44 shrink-0 items-center justify-center gap-2 border-2 border-dashed border-ink text-sm font-semibold hover:bg-sun/40"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="2" />
+            </svg>
+            {adding ? "Close" : "Add robot"}
+          </button>
+        </section>
+        {adding ? (
+          <div id="add-robot" className="max-w-xl">
+            <AddRobotForm onPaired={() => setAdding(false)} />
           </div>
-        }
-      />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h1 className="font-display text-3xl font-semibold tracking-tight">Mission control</h1>
-            {email ? <p className="mt-1 text-sm">Signed in as {email}</p> : null}
-          </div>
-          <p className="text-sm">Esc stops every robot. Space stops the one on stage.</p>
-        </div>
-        {loadError ? (
-          <p className="mt-3 border-2 border-ink bg-rust px-3 py-2" role="alert">
-            {loadError}
-          </p>
-        ) : null}
-        {fleet.banner ? (
-          <p className="mt-3 border-2 border-ink bg-rust px-3 py-2" role="alert">
-            {fleet.banner}
-          </p>
-        ) : null}
-        {talkError ? (
-          <p className="mt-3 border-2 border-ink bg-rust px-3 py-2" role="alert">
-            {talkError}
-          </p>
         ) : null}
 
-        <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
-          <section className="border-2 border-ink bg-cream">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
+          <section className="border-2 border-ink bg-cream" aria-label="Stage">
             <div className="relative aspect-video bg-ink">
               {selectedSnap?.stream ? (
-                <RobotVideo
-                  stream={selectedSnap.stream}
-                  muted={!hear}
-                  className="h-full w-full object-cover"
-                />
+                <RobotVideo stream={selectedSnap.stream} muted={!hear} className="h-full w-full object-cover" />
               ) : (
-                <p className="absolute left-3 right-24 top-3 text-sm text-cream">
+                <p className="absolute inset-0 flex items-center justify-center px-8 text-center text-cream">
                   {selected
-                    ? "No picture yet. If Kevin is awake, the cheap camera is on its way."
-                    : "Pick a robot. The others stay in the cheap seats."}
+                    ? selectedSnap?.link === "offline"
+                      ? `${selected.name} is asleep. Open the app on the phone to wake it.`
+                      : "No picture yet. If Kevin is awake, the cheap camera is on its way."
+                    : "Pick a robot above. The others stay in the cheap seats."}
                 </p>
               )}
-              <div className="absolute bottom-3 right-3">
-                <Joystick onChange={setStick} />
-              </div>
-            </div>
-            <div className="space-y-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-2xl font-semibold">
-                  {selected ? selected.name : "Nobody on stage"}
-                </h2>
-                {selectedSnap ? (
-                  <span className="inline-flex items-center gap-2 text-sm font-semibold">
-                    <span className={`h-2.5 w-2.5 rounded-full ${dotClass(selectedSnap.link)}`} />
-                    {linkLabel[selectedSnap.link]}
-                  </span>
-                ) : null}
-              </div>
-              {notice ? (
-                <p className="border-2 border-ink bg-sun px-3 py-2" role="status">
-                  {notice}
-                </p>
+
+              {selected && selectedSnap ? (
+                <>
+                  <div className="absolute left-3 top-3 flex flex-wrap gap-2 text-xs sm:text-sm">
+                    <span
+                      className={`border-2 border-ink px-2 py-0.5 font-display font-semibold ${
+                        live ? "bg-mint text-ink" : "bg-sun text-ink"
+                      }`}
+                    >
+                      ● {linkLabel[selectedSnap.link]}
+                    </span>
+                    {rtt !== null ? (
+                      <span className={`px-2 py-0.5 ${hudTone[rttTone(rtt)]}`}>{rtt} ms</span>
+                    ) : null}
+                    {telemetry?.net ? (
+                      <span className="bg-ink/80 px-2 py-0.5 text-cream">
+                        {telemetry.net.type} · {telemetry.net.level}/4
+                      </span>
+                    ) : null}
+                    {telemetry?.media ? (
+                      <span className="hidden bg-ink/80 px-2 py-0.5 text-cream sm:inline">
+                        {telemetry.media.height}p
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="absolute right-3 top-3 flex flex-wrap justify-end gap-2 text-xs sm:text-sm">
+                    {telemetry?.phone ? (
+                      <span className={`px-2 py-0.5 ${hudTone[phoneBatteryTone(telemetry.phone.battery, telemetry.phone.charging)]}`}>
+                        Phone {Math.round(telemetry.phone.battery)}%
+                      </span>
+                    ) : null}
+                    {telemetry?.board && telemetry.board.motorMv > 0 ? (
+                      <span className={`px-2 py-0.5 ${hudTone[motorTone(telemetry.board.motorMv)]}`}>
+                        Motors {volts(telemetry.board.motorMv)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="absolute bottom-3 left-3 bg-ink/80 px-3 py-2 text-cream">
+                    <span className="font-display text-2xl font-semibold tabular-nums sm:text-3xl">
+                      {telemetry?.gps ? kmh(telemetry.gps.speed) : "0.0"}
+                    </span>{" "}
+                    km/h
+                    <span className="block text-xs">
+                      {drivenKm.toFixed(2)} km this drive · {facing} camera
+                    </span>
+                  </div>
+                </>
               ) : null}
-              <p className="font-display text-sm">
-                Wheels L {wheels.l} · R {wheels.r}
+
+              {talking ? (
+                <p className="absolute bottom-3 right-3 border-2 border-ink bg-rust px-3 py-1 text-sm font-semibold text-ink lg:right-3" role="status">
+                  ● You&apos;re on {selected?.name ?? "Kevin"}&apos;s speaker
+                </p>
+              ) : (
+                <div className="touch-only absolute bottom-3 right-3">
+                  <Joystick onChange={setStick} disabled={!live} />
+                </div>
+              )}
+            </div>
+
+            {notice ? (
+              <p className="border-t-2 border-ink bg-sun px-4 py-2" role="status">
+                {notice}
               </p>
-              <label className="block text-sm font-semibold" htmlFor="speed-limit">
-                Speed limit {limitPct}%
-              </label>
-              <input
-                id="speed-limit"
-                type="range"
-                min={0}
-                max={100}
-                value={limitPct}
-                onChange={(event) => setLimitPct(Number(event.target.value))}
-                className="w-full accent-field"
-              />
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-4 border-t-2 border-ink p-4">
+              <div className="min-w-40" aria-label={`Wheels: left ${wheels.l}, right ${wheels.r}`}>
+                <p className="text-xs font-semibold uppercase tracking-[0.1em]">Wheels</p>
+                {(["l", "r"] as const).map((side) => {
+                  const value = wheels[side];
+                  const width = Math.min(50, Math.abs(value) / 2);
+                  return (
+                    <div key={side} className="mt-1 flex items-center gap-2 text-xs" aria-hidden="true">
+                      <span className="w-3 font-semibold uppercase">{side}</span>
+                      <span className="relative h-2.5 flex-1 border-2 border-ink bg-white/60">
+                        <span className="absolute inset-y-0 left-1/2 w-px bg-ink/40" />
+                        <span
+                          className="absolute inset-y-0 bg-field"
+                          style={value >= 0 ? { left: "50%", width: `${width}%` } : { right: "50%", width: `${width}%` }}
+                        />
+                      </span>
+                      <span className="w-8 text-right font-semibold tabular-nums">{value}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="min-w-48 flex-1">
+                <label className="text-xs font-semibold uppercase tracking-[0.1em]" htmlFor="speed-limit">
+                  Speed limit {limitPct}%
+                </label>
+                <input
+                  id="speed-limit"
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={5}
+                  value={limitPct}
+                  onChange={(event) => changeLimit(Number(event.target.value))}
+                  className="mt-1 w-full accent-field"
+                />
+              </div>
+
               <div className="flex flex-wrap gap-2">
+                <div role="group" aria-label="Camera" className="flex border-2 border-ink">
+                  {(["back", "front"] as const).map((side) => (
+                    <button
+                      key={side}
+                      type="button"
+                      aria-pressed={facing === side}
+                      disabled={!live}
+                      onClick={() => setCamera(side)}
+                      className={`min-h-11 px-3 text-sm font-semibold first:border-r-2 first:border-ink disabled:cursor-not-allowed disabled:opacity-40 ${
+                        facing === side ? "bg-ink text-cream" : "bg-white/60 hover:bg-sun/40"
+                      }`}
+                    >
+                      {side === "back" ? "Back cam" : "Front cam"}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
-                  className="border-2 border-ink bg-cream px-3 py-2 font-display text-sm font-semibold"
-                  onClick={() => {
-                    const next = facing === "back" ? "front" : "back";
-                    setFacing(next);
-                    fleet.setFacing(next);
-                  }}
-                  disabled={!selected}
-                >
-                  Camera {facing}
-                </button>
-                <button
-                  type="button"
-                  className="border-2 border-ink bg-cream px-3 py-2 font-display text-sm font-semibold"
+                  aria-pressed={hear}
+                  disabled={!live}
                   onClick={() => {
                     const next = !hear;
                     setHear(next);
                     fleet.setHear(next);
                   }}
-                  disabled={!selected}
+                  className={`min-h-11 border-2 border-ink px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                    hear ? "bg-mint" : "bg-white/60 hover:bg-sun/40"
+                  }`}
                 >
-                  {hear ? "Mute Kevin" : "Unmute Kevin"}
+                  {hear ? "Sound on" : "Sound off"}
                 </button>
                 <button
                   type="button"
-                  className="border-2 border-ink bg-sun px-3 py-2 font-display text-sm font-semibold disabled:opacity-60"
-                  disabled={!selected}
+                  aria-pressed={talking}
+                  disabled={!live}
+                  className={`min-h-12 select-none border-2 border-ink px-5 font-display text-base font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                    talking ? "bg-rust" : "bg-sun hover:bg-[#e8b43c]"
+                  }`}
+                  onContextMenu={(event) => event.preventDefault()}
                   onPointerDown={() => void holdTalk(true)}
                   onPointerUp={() => void holdTalk(false)}
+                  onPointerCancel={() => void holdTalk(false)}
                   onPointerLeave={() => {
                     if (talking) void holdTalk(false);
                   }}
                   onKeyDown={(event) => {
+                    if (event.repeat) return;
                     if (event.key === " " || event.key === "Enter") void holdTalk(true);
                   }}
                   onKeyUp={(event) => {
                     if (event.key === " " || event.key === "Enter") void holdTalk(false);
                   }}
                 >
-                  {talking ? "Talking..." : "Hold to talk"}
+                  {talking ? "Talking… let go" : "Hold to talk"}
                 </button>
               </div>
-              <p className="text-sm">
-                WASD or arrows to drive. Shift boosts. A gamepad stick works too, and A stops.
-                Hold T to talk.
-              </p>
-              {selected ? <RobotTools id={selected.id} name={selected.name} /> : null}
             </div>
+
+            <div className="hidden flex-wrap items-center gap-x-5 gap-y-2 border-t border-ink/20 px-4 py-3 text-sm sm:flex">
+              <span>
+                <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive
+              </span>
+              <span>
+                <kbd>Shift</kbd> boost
+              </span>
+              <span>
+                <kbd>Space</kbd> stop this one
+              </span>
+              <span>
+                <kbd>Esc</kbd> stop all
+              </span>
+              <span>
+                <kbd>T</kbd> hold to talk
+              </span>
+              <span className="text-ink/75">Gamepad: stick drives, A stops</span>
+            </div>
+
+            {selected ? (
+              <details className="border-t-2 border-ink px-4 py-3">
+                <summary className="cursor-pointer font-semibold">Robot settings: name, remove</summary>
+                <RobotTools id={selected.id} name={selected.name} />
+              </details>
+            ) : null}
           </section>
 
-          <div className="grid content-start gap-3">
-            <FleetMap markers={markers} trail={selectedId ? (trails[selectedId] ?? []) : []} />
-            <TelemetryPanel
-              telemetry={selectedSnap?.telemetry ?? null}
-              pingMs={selectedSnap?.pingMs ?? null}
-            />
-          </div>
+          <aside className="grid content-start gap-4">
+            <section className="border-2 border-ink bg-cream" aria-labelledby="map-title">
+              <div className="flex items-center justify-between border-b-2 border-ink px-4 py-2">
+                <h2 id="map-title" className="font-display text-lg font-semibold">
+                  Map
+                </h2>
+                <span className="text-xs">
+                  {telemetry?.gps
+                    ? telemetry.gps.fix
+                      ? `GPS fix · ±${Math.round(telemetry.gps.acc)} m`
+                      : "Waiting for a GPS fix"
+                    : "No position yet"}
+                </span>
+              </div>
+              <FleetMap markers={markers} trail={trail} />
+              <p className="border-t-2 border-ink px-4 py-2 text-sm">
+                <strong>{drivenKm.toFixed(2)} km</strong> driven this session
+              </p>
+            </section>
+            {selected ? (
+              <TelemetryPanel telemetry={telemetry} pingMs={selectedSnap?.pingMs ?? null} />
+            ) : (
+              <p className="border-2 border-dashed border-ink p-4 text-sm">
+                Pick a robot to see its battery, link, and motion.
+              </p>
+            )}
+          </aside>
         </div>
-
-        <section className="mt-4">
-          <h2 className="font-display text-xl font-semibold">The fleet</h2>
-          {robots.length === 0 ? (
-            <p className="mt-3 border-2 border-dashed border-ink p-4 text-lg">
-              No robots yet. When a phone shows a code, type it here.
-            </p>
-          ) : (
-            <ul className="mt-3 flex gap-3 overflow-x-auto pb-2">
-              {robots.map((robot) => {
-                const snap = snapshots.get(robot.id);
-                const link = snap?.link ?? "offline";
-                const phone = snap?.telemetry?.phone;
-                const board = snap?.telemetry?.board;
-                const net = snap?.telemetry?.net;
-                const gps = snap?.telemetry?.gps;
-                const pressed = robot.id === selectedId;
-                return (
-                  <li key={robot.id} className="w-64 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => choose(robot.id)}
-                      aria-pressed={pressed}
-                      className={`w-full border-2 bg-cream p-3 text-left ${pressed ? "border-sun" : "border-ink"}`}
-                    >
-                      <div className="relative aspect-video bg-ink">
-                        {snap?.stream ? (
-                          <RobotVideo
-                            stream={snap.stream}
-                            muted
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span className="flex h-full items-center justify-center px-2 text-center text-sm text-cream">
-                            {link === "offline" ? "Asleep" : "No picture"}
-                          </span>
-                        )}
-                      </div>
-                      <span className="mt-2 flex items-center justify-between gap-2">
-                        <span className="font-display text-lg font-semibold">{robot.name}</span>
-                        <span className={`h-2.5 w-2.5 rounded-full ${dotClass(link)}`} />
-                      </span>
-                      <span className="mt-1 block text-xs">
-                        {link === "offline"
-                          ? `Last seen ${formatWhen(robot.lastSeenAt)}`
-                          : linkLabel[link]}
-                      </span>
-                      <span className="mt-2 grid grid-cols-2 gap-x-2 text-xs">
-                        <span>Phone {phone ? `${Math.round(phone.battery)}%` : "—"}</span>
-                        <span>Motors {board ? `${(board.motorMv / 1000).toFixed(1)} V` : "—"}</span>
-                        <span>Signal {net ? `${net.signalDbm} dBm` : "—"}</span>
-                        <span>BLE {board?.ble ?? "—"}</span>
-                        <span>GPS {gps ? (gps.fix ? "fix" : "no fix") : "—"}</span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <div className="mt-3 max-w-md">
-            <AddRobotForm />
-          </div>
-        </section>
       </main>
     </div>
   );

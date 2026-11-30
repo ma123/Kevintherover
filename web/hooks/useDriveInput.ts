@@ -15,7 +15,13 @@ type DriveHandlers = {
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+/** A focused control that Space activates. Its default action is kept. */
+function isActivatable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.closest("button, a[href], summary, [role='button'], [role='tab'], [role='switch']") !== null;
 }
 
 const KEY_FIELD = {
@@ -29,7 +35,11 @@ const KEY_FIELD = {
   arrowright: "right",
 } as const;
 
-/** 20 Hz drive loop. Blur, a hidden tab, Space, and a lost gamepad all stop the robot. */
+/**
+ * 20 Hz drive loop. Blur, a hidden tab, Space, and a lost gamepad all stop the robot.
+ * Space always stops the robot on stage; on a focused button it also presses the button,
+ * so keyboard users can still use every control. Esc always stops everything.
+ */
 export function useDriveInput(handlers: DriveHandlers): void {
   const latest = useRef(handlers);
   latest.current = handlers;
@@ -65,7 +75,8 @@ export function useDriveInput(handlers: DriveHandlers): void {
       }
       if (isTyping(event.target)) return;
       const key = event.key.toLowerCase();
-      if (key === " " || key.startsWith("arrow") || key in { w: 1, a: 1, s: 1, d: 1 }) {
+      const spaceOnControl = key === " " && isActivatable(event.target);
+      if (!spaceOnControl && (key === " " || key.startsWith("arrow") || key in { w: 1, a: 1, s: 1, d: 1 })) {
         event.preventDefault();
       }
       if (key === " ") {
