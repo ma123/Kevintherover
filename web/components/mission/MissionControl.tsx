@@ -371,24 +371,63 @@ export function MissionControl({
         </div>
 
         {adding ? (
-          <section id="add-robot" aria-label="Add a robot" className="grid gap-4 border-2 border-ink bg-white/60 p-4 md:grid-cols-[1fr_1.2fr]">
-            <ol className="space-y-2 text-sm">
-              {[
-                ["Install the Kevin app", "on an Android 8 or newer phone."],
-                ["Open it.", "The face wakes up and shows a 6-character code for 15 minutes."],
-                ["Type the code here.", "The phone becomes yours."],
-              ].map(([title, body], index) => (
-                <li key={title} className="flex items-start gap-3">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink font-display text-sm font-semibold text-cream">
-                    {index + 1}
-                  </span>
-                  <span className="pt-0.5">
-                    <strong>{title}</strong> {body}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            <AddRobotForm hero onPaired={() => setAdding(false)} />
+          <section
+            id="add-robot"
+            aria-labelledby="add-robot-title"
+            className="grid items-center gap-8 border-2 border-ink bg-cream p-5 sm:p-8 md:grid-cols-[1.4fr_1fr]"
+          >
+            <div className="space-y-5">
+              <div>
+                <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-field">
+                  {robots.length === 0 ? "The garage is empty" : "One more for the fleet"}
+                </p>
+                <h2
+                  id="add-robot-title"
+                  className="mt-2 font-display text-3xl font-semibold leading-none tracking-tight md:text-4xl"
+                >
+                  {robots.length === 0 ? "Add your first robot" : "Add a robot"}
+                </h2>
+                <p className="mt-3 max-w-lg text-lg leading-relaxed">
+                  Wake an old Android phone, and its picture, map, and telemetry show up here.
+                </p>
+              </div>
+              <ol className="space-y-2">
+                {[
+                  ["Install the Kevin app", "on an Android 8 or newer phone with a camera, microphone, and Bluetooth."],
+                  ["Open it.", "The face wakes up and shows a 6-character code. It lasts 15 minutes."],
+                  ["Type the code below.", "The phone becomes yours."],
+                ].map(([title, body], index) => (
+                  <li
+                    key={title}
+                    className={`flex items-start gap-3 border-2 border-ink px-4 py-3 ${index === 2 ? "bg-sun" : "bg-white/60"}`}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink font-display font-semibold text-cream">
+                      {index + 1}
+                    </span>
+                    <span>
+                      <strong>{title}</strong> {body}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <AddRobotForm hero onPaired={() => setAdding(false)} />
+            </div>
+            <div
+              className="mx-auto hidden w-56 rounded-[28px] border-[3px] border-ink bg-ink px-3 pb-6 pt-4 shadow-[8px_8px_0_var(--color-field)] md:block"
+              aria-hidden="true"
+            >
+              <div className="flex h-80 flex-col items-center justify-center gap-6 rounded-2xl bg-mint">
+                <svg width="110" height="64" viewBox="0 0 120 70">
+                  <rect x="28" y="6" width="14" height="24" rx="5" fill="#141414" />
+                  <rect x="78" y="6" width="14" height="24" rx="5" fill="#141414" />
+                  <path d="M30 46 Q60 70 90 46" fill="none" stroke="#141414" strokeWidth="7" strokeLinecap="round" />
+                </svg>
+                <div className="border-2 border-ink bg-cream px-3 py-2 text-center">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.12em]">Pair code</div>
+                  <div className="font-display text-2xl font-semibold tracking-[0.2em]">K7M2XP</div>
+                </div>
+              </div>
+            </div>
           </section>
         ) : null}
 
