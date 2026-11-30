@@ -28,7 +28,7 @@ export default function ArticlesPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 md:py-16">
+      <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 md:py-16">
         <p className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-field">
           Under the trip
         </p>
@@ -40,15 +40,27 @@ export default function ArticlesPage() {
           platform underneath that trip. A phone you can leave as a camera. The same phone, if
           you give it wheels.
         </p>
+        <nav aria-label="Article topics" className="mt-8 flex flex-wrap gap-2">
+          {clusterOrder.map((cluster) => (
+            <a
+              key={cluster}
+              href={`#cluster-${cluster}`}
+              className="inline-flex min-h-11 items-center gap-2 border-2 border-ink bg-white/60 px-3 text-sm font-semibold hover:bg-ink hover:text-cream"
+            >
+              {clusterCopy[cluster].label}
+              <span className="text-xs font-normal opacity-75">{articlesInCluster(cluster).length}</span>
+            </a>
+          ))}
+        </nav>
         <div className="mt-12 space-y-12">
           {clusterOrder.map((cluster) => {
             const copy = clusterCopy[cluster];
             const items = articlesInCluster(cluster);
             return (
-              <section key={cluster} aria-labelledby={`cluster-${cluster}`}>
+              <section key={cluster} aria-labelledby={`cluster-${cluster}`} >
                 <h2
                   id={`cluster-${cluster}`}
-                  className="font-display text-3xl font-semibold tracking-tight"
+                  className="scroll-mt-20 font-display text-3xl font-semibold tracking-tight"
                 >
                   {copy.label}
                 </h2>

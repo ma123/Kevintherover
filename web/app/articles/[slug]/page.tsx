@@ -51,7 +51,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main" className="flex-1">
         <article className="mx-auto max-w-3xl px-4 py-12 md:py-16">
           <p className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-field">
             <Link href="/articles" className="underline decoration-2 underline-offset-4">

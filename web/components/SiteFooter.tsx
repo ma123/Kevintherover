@@ -12,6 +12,7 @@ export function SiteFooter() {
             An old phone on wheels, built in a Slovak village. Open-core: the code opens
             after the mission.
           </p>
+          <p className="mt-3 text-xs text-cream/60">© {new Date().getFullYear()} Kevin the Rover</p>
         </div>
         <nav aria-label="Footer" className="grid grid-cols-2 gap-x-10 gap-y-2 text-sm">
           <Link href="/articles" className="hover:underline">

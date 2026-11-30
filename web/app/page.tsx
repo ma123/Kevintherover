@@ -39,7 +39,7 @@ export default async function HomePage({
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main" className="flex-1">
         {code ? (
           <div className="border-b-2 border-ink bg-mint">
             <p className="mx-auto max-w-5xl px-4 py-3 font-semibold" role="status">
