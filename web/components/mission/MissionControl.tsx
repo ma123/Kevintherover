@@ -350,7 +350,7 @@ export function MissionControl({
   return (
     <div className="flex min-h-screen flex-col">
       {header}
-      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-3 py-4 sm:px-5">
+      <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-3 py-4 sm:px-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">Mission control</h1>

@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Login",
+  title: "Sign in",
   robots: { index: false, follow: false },
 };
 
@@ -49,7 +49,7 @@ export default async function LoginPage({
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-10">
+      <main id="main" className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-10">
         <Kevin decorative className="mb-6 w-28" />
         {configured ? (
           <LoginForm notice={notice} />

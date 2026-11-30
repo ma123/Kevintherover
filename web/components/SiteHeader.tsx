@@ -10,6 +10,12 @@ export function SiteHeader({
 }) {
   return (
     <header className="sticky top-0 z-20 border-b-2 border-ink bg-field text-cream">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-30 focus:border-2 focus:border-ink focus:bg-sun focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-ink"
+      >
+        Skip to content
+      </a>
       <div
         className={`flex items-center justify-between gap-4 px-4 py-3 ${wide ? "" : "mx-auto max-w-5xl"}`}
       >

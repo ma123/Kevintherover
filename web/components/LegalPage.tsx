@@ -18,7 +18,7 @@ export function LegalPage({
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 md:py-16">
+      <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 md:py-16">
         <p className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-field">
           {eyebrow}
         </p>

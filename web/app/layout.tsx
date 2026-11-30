@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import { homeDescription, homeTitle, resolveSiteUrl, siteName } from "@/lib/site";
@@ -13,6 +13,10 @@ const display = Space_Grotesk({
   subsets: ["latin"],
   variable: "--font-space",
 });
+
+export const viewport: Viewport = {
+  themeColor: "#2e5e3e",
+};
 
 export const metadata: Metadata = {
   metadataBase: resolveSiteUrl(),
