@@ -1,16 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useId, useState } from "react";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
 
 const fieldClass =
-  "w-full border-2 border-ink bg-cream px-3 py-3 text-base text-ink";
+  "h-12 w-full min-w-0 border-2 border-ink bg-cream px-3 text-base text-ink";
 const buttonClass =
-  "inline-flex items-center justify-center border-2 border-ink bg-sun px-4 py-3 font-display text-base font-semibold text-ink hover:bg-ink hover:text-cream disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-sun disabled:hover:text-ink";
+  "inline-flex h-12 items-center justify-center whitespace-nowrap border-2 border-ink px-5 font-display text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60";
 
-export function WaitlistForm() {
+/**
+ * The newsletter signup. `compact` is the short hero version; the full one
+ * carries the heading and is the #waitlist anchor. Ids come from useId so
+ * both can sit on one page.
+ */
+export function WaitlistForm({ compact = false }: { compact?: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const id = useId();
+  const emailId = `${id}-email`;
+  const companyId = `${id}-company`;
+  const noteId = `${id}-note`;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,54 +58,62 @@ export function WaitlistForm() {
 
   return (
     <form
-      id="waitlist"
+      id={compact ? undefined : "waitlist"}
       action="/api/waitlist"
       method="post"
       onSubmit={onSubmit}
-      className="relative scroll-mt-6 border-2 border-ink bg-cream p-5 sm:p-8"
+      className={compact ? "relative max-w-xl" : "relative scroll-mt-20"}
     >
-      <h2 className="font-display text-3xl font-semibold tracking-tight">
-        Follow the mission
-      </h2>
-      <p className="mt-3 max-w-xl text-lg leading-relaxed">
-        Leave an email. I&apos;ll send one note to confirm. After that I don&apos;t
-        write often. When the date is real, you&apos;ll hear it from me.
-      </p>
+      {compact ? null : (
+        <>
+          <h2 className="font-display text-3xl font-semibold tracking-tight md:text-4xl">
+            Follow the mission
+          </h2>
+          <p className="mt-3 max-w-xl text-lg leading-relaxed">
+            Leave an email. I&apos;ll send one note to confirm. After that I don&apos;t
+            write often. When the crossing date is real, you&apos;ll hear it from me first.
+          </p>
+        </>
+      )}
       <div className="absolute -left-[9999px] h-0 overflow-hidden" aria-hidden="true">
-        <label htmlFor="company">Company</label>
-        <input
-          id="company"
-          name="company"
-          type="text"
-          tabIndex={-1}
-          autoComplete="off"
-        />
+        <label htmlFor={companyId}>Company</label>
+        <input id={companyId} name="company" type="text" tabIndex={-1} autoComplete="off" />
       </div>
-      <div className="mt-6 flex flex-col gap-3 sm:max-w-xl sm:flex-row sm:items-end">
-        <div className="flex-1">
-          <label className="mb-2 block text-sm font-semibold" htmlFor="email">
-            Email
-          </label>
-          <input
-          id="email"
+      <label
+        className={`block text-sm font-semibold ${compact ? "" : "mt-6"}`}
+        htmlFor={emailId}
+      >
+        {compact ? "Get one email when the crossing date is real" : "Email"}
+      </label>
+      <div className="mt-2 flex flex-col gap-3 sm:max-w-xl sm:flex-row">
+        <input
+          id={emailId}
           name="email"
           type="email"
           required
           autoComplete="email"
           placeholder="you@example.com"
+          aria-describedby={noteId}
           className={fieldClass}
         />
-        </div>
-        <button type="submit" className={buttonClass} disabled={pending}>
-          {pending ? "Sending the note..." : "Count me in"}
+        <button
+          type="submit"
+          className={`${buttonClass} ${
+            compact
+              ? "bg-sun text-ink hover:bg-ink hover:text-cream"
+              : "bg-ink text-cream hover:bg-cream hover:text-ink"
+          }`}
+          disabled={pending}
+        >
+          {pending ? "Sending…" : "Count me in"}
         </button>
       </div>
-      <p className="mt-4 max-w-xl text-sm leading-relaxed">
-        By sending this, you ask for mission notes by email. You can unsubscribe
-        any time.
+      <p id={noteId} className="mt-3 max-w-xl text-sm leading-relaxed text-ink/80">
+        Mission news only, a few emails a year. Unsubscribe in one click. How the
+        address is handled: <Link href="/privacy" className="underline underline-offset-2">privacy</Link>.
       </p>
       {message ? (
-        <p className="mt-4 text-base" role="status">
+        <p className="mt-3 border-2 border-ink bg-mint px-3 py-2 text-base" role="status">
           {message}
         </p>
       ) : null}

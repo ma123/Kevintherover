@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { milestones, youtubeEmbedSrc } from "./timeline.ts";
+import {
+  chapters,
+  latestTape,
+  milestones,
+  milestonesInChapter,
+  nextEpisode,
+  releasedCount,
+  youtubeEmbedSrc,
+} from "./timeline.ts";
 
 const titles = [
   "Day 0: Intro",
@@ -36,6 +44,48 @@ describe("milestones", () => {
       milestones.filter((item) => item.finale).map((item) => item.title),
       ["THE MISSION, live"],
     );
+  });
+
+  it("gives every episode a chapter, a note, and a target month", () => {
+    const ids = new Set(chapters.map((chapter) => chapter.id));
+    for (const item of milestones) {
+      assert.ok(ids.has(item.chapter), item.title);
+      assert.ok(item.note.trim().length > 0, item.title);
+      assert.ok(item.when.trim().length > 0, item.title);
+    }
+    const total = chapters.reduce(
+      (sum, chapter) => sum + milestonesInChapter(chapter.id).length,
+      0,
+    );
+    assert.equal(total, milestones.length);
+    assert.ok(chapters.every((chapter) => milestonesInChapter(chapter.id).length > 0));
+  });
+
+  it("keeps chapters in build order", () => {
+    const order = chapters.map((chapter) => chapter.id);
+    const seen = milestones.map((item) => order.indexOf(item.chapter));
+    assert.deepEqual(seen, [...seen].sort((a, b) => a - b));
+  });
+
+  it("only counts a tape as out when it is done and playable", () => {
+    assert.equal(releasedCount(), 1);
+    assert.equal(
+      releasedCount([{ ...milestones[0]!, youtube: null }]),
+      0,
+    );
+    assert.equal(
+      releasedCount([{ ...milestones[1]!, youtube: "abc-def_ghi" }]),
+      0,
+    );
+  });
+
+  it("finds the latest tape and the next episode", () => {
+    const latest = latestTape();
+    assert.equal(latest?.episode, 0);
+    assert.equal(latest?.embed, "https://www.youtube-nocookie.com/embed/i3FkVd9z1nU");
+    assert.equal(latest?.watch, "https://www.youtube.com/shorts/i3FkVd9z1nU");
+    assert.equal(latestTape([{ ...milestones[0]!, youtube: null }]), null);
+    assert.equal(nextEpisode()?.episode, 1);
   });
 });
 

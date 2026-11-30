@@ -69,3 +69,6 @@ export function websiteJsonLd(origin: URL = resolveSiteUrl()) {
     description: homeDescription,
   };
 }
+
+/** One inbox for people, privacy requests, and the terms. */
+export const contactEmail = "kevintherover@gmail.com";
