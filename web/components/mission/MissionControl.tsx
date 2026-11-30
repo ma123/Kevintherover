@@ -347,73 +347,59 @@ export function MissionControl({
     </>
   );
 
-  if (robots.length === 0) {
-    return (
-      <div className="flex min-h-screen flex-col">
-        {header}
-        <main className="mx-auto grid w-full max-w-5xl flex-1 items-center gap-10 px-4 py-10 md:grid-cols-[1.4fr_1fr] md:py-14">
-          <div className="space-y-6">
-            {alerts}
-            <div>
-              <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-field">
-                Mission control
-              </p>
-              <h1 className="mt-2 font-display text-4xl font-semibold leading-none tracking-tight md:text-5xl">
-                Add your first robot
-              </h1>
-              <p className="mt-3 max-w-lg text-lg leading-relaxed">
-                The garage is empty. Wake an old Android phone, and its picture, map, and
-                telemetry show up here.
-              </p>
-            </div>
-            <ol className="space-y-2">
+  return (
+    <div className="flex min-h-screen flex-col">
+      {header}
+      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-3 py-4 sm:px-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="font-display text-3xl font-semibold tracking-tight">Mission control</h1>
+            <button
+              type="button"
+              onClick={() => setAdding((open) => !open)}
+              aria-expanded={adding}
+              aria-controls="add-robot"
+              className="mt-2 inline-flex min-h-11 items-center gap-2 border-2 border-ink bg-sun px-4 font-display text-sm font-semibold hover:bg-ink hover:text-cream"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <path d={adding ? "M3 3l10 10M13 3L3 13" : "M8 2v12M2 8h12"} stroke="currentColor" strokeWidth="2.5" />
+              </svg>
+              {adding ? "Close" : "Add robot"}
+            </button>
+          </div>
+          {email ? <p className="text-sm text-ink/75 lg:hidden">Signed in as {email}</p> : null}
+        </div>
+
+        {adding ? (
+          <section id="add-robot" aria-label="Add a robot" className="grid gap-4 border-2 border-ink bg-white/60 p-4 md:grid-cols-[1fr_1.2fr]">
+            <ol className="space-y-2 text-sm">
               {[
-                ["Install the Kevin app", "on an Android 8 or newer phone with a camera, microphone, and Bluetooth."],
-                ["Open it.", "The face wakes up and shows a 6-character code. It lasts 15 minutes."],
-                ["Type the code below.", "The phone becomes yours."],
+                ["Install the Kevin app", "on an Android 8 or newer phone."],
+                ["Open it.", "The face wakes up and shows a 6-character code for 15 minutes."],
+                ["Type the code here.", "The phone becomes yours."],
               ].map(([title, body], index) => (
-                <li
-                  key={title}
-                  className={`flex items-start gap-3 border-2 border-ink px-4 py-3 ${index === 2 ? "bg-sun" : "bg-white/60"}`}
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink font-display font-semibold text-cream">
+                <li key={title} className="flex items-start gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink font-display text-sm font-semibold text-cream">
                     {index + 1}
                   </span>
-                  <span>
+                  <span className="pt-0.5">
                     <strong>{title}</strong> {body}
                   </span>
                 </li>
               ))}
             </ol>
-            <AddRobotForm hero />
-            {email ? <p className="text-sm text-ink/75">Signed in as {email}</p> : null}
-          </div>
-          <div className="mx-auto w-56 rounded-[28px] border-[3px] border-ink bg-ink px-3 pb-6 pt-4 shadow-[8px_8px_0_var(--color-field)]" aria-hidden="true">
-            <div className="flex h-80 flex-col items-center justify-center gap-6 rounded-2xl bg-mint">
-              <svg width="110" height="64" viewBox="0 0 120 70">
-                <rect x="28" y="6" width="14" height="24" rx="5" fill="#141414" />
-                <rect x="78" y="6" width="14" height="24" rx="5" fill="#141414" />
-                <path d="M30 46 Q60 70 90 46" fill="none" stroke="#141414" strokeWidth="7" strokeLinecap="round" />
-              </svg>
-              <div className="border-2 border-ink bg-cream px-3 py-2 text-center">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.12em]">Pair code</div>
-                <div className="font-display text-2xl font-semibold tracking-[0.2em]">K7M2XP</div>
-              </div>
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
+            <AddRobotForm hero onPaired={() => setAdding(false)} />
+          </section>
+        ) : null}
 
-  return (
-    <div className="flex min-h-screen flex-col">
-      {header}
-      <main className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-3 py-4 sm:px-5">
-        <h1 className="sr-only">Mission control</h1>
         {alerts}
 
         <section aria-label="Fleet" className="flex gap-3 overflow-x-auto pb-1">
+          {robots.length === 0 && !adding ? (
+            <p className="border-2 border-dashed border-ink px-4 py-3 text-sm">
+              No robots yet. Press <strong>Add robot</strong> and type the code from the phone.
+            </p>
+          ) : null}
           {robots.map((robot) => {
             const snap = snapshots.get(robot.id);
             const link = snap?.link ?? "offline";
@@ -452,25 +438,7 @@ export function MissionControl({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setAdding((open) => !open)}
-            aria-expanded={adding}
-            aria-controls="add-robot"
-            className="flex w-44 shrink-0 items-center justify-center gap-2 border-2 border-dashed border-ink text-sm font-semibold hover:bg-sun/40"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            {adding ? "Close" : "Add robot"}
-          </button>
         </section>
-        {adding ? (
-          <div id="add-robot" className="max-w-xl">
-            <AddRobotForm onPaired={() => setAdding(false)} />
-          </div>
-        ) : null}
-
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
           <section className="border-2 border-ink bg-cream" aria-label="Stage">
             <div className="relative aspect-video bg-ink">
@@ -482,7 +450,9 @@ export function MissionControl({
                     ? selectedSnap?.link === "offline"
                       ? `${selected.name} is asleep. Open the app on the phone to wake it.`
                       : "No picture yet. If Kevin is awake, the cheap camera is on its way."
-                    : "Pick a robot above. The others stay in the cheap seats."}
+                    : robots.length === 0
+                      ? "No robot on stage yet. Add one, and its picture shows up here."
+                      : "Pick a robot above. The others stay in the cheap seats."}
                 </p>
               )}
 
