@@ -2,7 +2,7 @@
 
 <img src="docs/kevin.png" alt="Kevin's face on a mint screen: two eyes, a smile, and a crack in the corner." width="280" />
 
-An old phone on wheels. The phone is the robot's brain (camera, microphone, speaker, GPS, sensors, LTE). A small board drives the motors over Bluetooth. An operator drives a fleet from a browser.
+An old phone on wheels.  The phone is the robot's brain (camera, microphone, speaker, GPS, sensors, LTE). A small board drives the motors over Bluetooth. An operator drives a fleet from a browser.
 
 The flagship story: a low-cost robot named Kevin drives 3.9 km through fields from one Slovak village to the next, while the internet watches.
 
