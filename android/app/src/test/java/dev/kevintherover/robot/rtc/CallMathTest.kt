@@ -37,6 +37,23 @@ class CallMathTest {
     }
 
     @Test
+    fun twoCamerasAddUpTheBitrateAndReportTheBigPicture() {
+        val read = readOutboundVideo(
+            listOf(
+                StatRecord(type = "outbound-rtp", kind = "video", bytesSent = 50_000.0, framesPerSecond = 15.0, frameWidth = 320.0, frameHeight = 240.0),
+                StatRecord(type = "outbound-rtp", kind = "video", bytesSent = 150_000.0, framesPerSecond = 29.6, frameWidth = 1280.0, frameHeight = 720.0),
+            ),
+            previousBytes = 100_000.0,
+            previousMs = 0,
+            nowMs = 1_000,
+        )
+        assertEquals(800, read.stats.bitrateKbps)
+        assertEquals(1280, read.stats.width)
+        assertEquals(30, read.stats.fps)
+        assertEquals(200_000.0, read.bytes, 0.1)
+    }
+
+    @Test
     fun candidatesWaitForTheRemoteDescription() {
         val buffer = CandidateBuffer<String>()
         assertNull(buffer.push("a"))

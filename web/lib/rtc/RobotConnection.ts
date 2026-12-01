@@ -35,6 +35,8 @@ export class RobotConnection {
   private channel: RTCDataChannel | null = null;
   private audioSender: RTCRtpSender | null = null;
   private remote = new MediaStream();
+  private pipStream = new MediaStream();
+  private pipSlot: RTCRtpTransceiver | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -128,7 +130,7 @@ export class RobotConnection {
     this.closed = true;
     this.teardownPeer(true);
     this.signaling.close();
-    this.publish({ link: "offline", online: false, stream: null });
+    this.publish({ link: "offline", online: false, stream: null, pip: null });
   }
 
   private onPresence(online: boolean): void {
@@ -161,7 +163,10 @@ export class RobotConnection {
       if (token !== this.token || this.closed) return;
       const pc = new RTCPeerConnection({ iceServers });
       this.pc = pc;
+      // Two picture slots: the first is the big picture, the second the phone's other
+      // camera. A phone that can't run both (or an older app) leaves the second empty.
       pc.addTransceiver("video", { direction: "recvonly" });
+      this.pipSlot = pc.addTransceiver("video", { direction: "recvonly" });
       const audio = pc.addTransceiver("audio", { direction: "sendrecv" });
       this.audioSender = audio.sender;
       if (this.micTrack) {
@@ -188,6 +193,19 @@ export class RobotConnection {
       };
       pc.ontrack = (event) => {
         if (token !== this.token) return;
+        if (event.transceiver === this.pipSlot) {
+          const track = event.track;
+          this.pipStream.addTrack(track);
+          // Only show the small picture while frames arrive; the phone may drop it mid-call.
+          track.onmute = () => {
+            if (token === this.token) this.publish({ pip: null });
+          };
+          track.onunmute = () => {
+            if (token === this.token) this.publish({ pip: this.pipStream });
+          };
+          if (!track.muted) this.publish({ pip: this.pipStream });
+          return;
+        }
         this.remote.addTrack(event.track);
         this.publish({ stream: this.remote });
       };
@@ -333,8 +351,10 @@ export class RobotConnection {
     this.pc = null;
     this.audioSender = null;
     this.remote = new MediaStream();
+    this.pipStream = new MediaStream();
+    this.pipSlot = null;
     this.candidates.reset();
-    this.publish({ stream: null });
+    this.publish({ stream: null, pip: null });
   }
 
   private sendCommand(command: OperatorCommand): void {
