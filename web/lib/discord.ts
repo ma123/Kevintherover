@@ -1,0 +1,106 @@
+/**
+ * Discord alerts for sign-in attempts. The webhook URL is a secret: it lives in
+ * DISCORD_WEBHOOK_URL on the server only, never in the browser bundle.
+ */
+
+export type LoginMethod = "email" | "google";
+export type LoginStage = "attempt" | "success" | "failure";
+
+export type LoginAlert = {
+  stage: LoginStage;
+  method: LoginMethod | "unknown";
+  email?: string | null;
+  ip?: string | null;
+  place?: string | null;
+  userAgent?: string | null;
+  detail?: string | null;
+};
+
+const DISCORD_HOSTS = new Set(["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"]);
+
+/** Accepts only a real Discord webhook URL, so a typo can't post sign-in data elsewhere. */
+export function discordWebhookUrl(value: string | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || !DISCORD_HOSTS.has(url.hostname)) return null;
+    if (!url.pathname.startsWith("/api/webhooks/")) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Plain text in inline code: no markdown, no links, no way to close the code span. */
+function code(value: string | null | undefined, max = 120): string {
+  const clean = (value ?? "")
+    .replace(/[\u0000-\u001f\u007f`]/g, " ")
+    .trim()
+    .slice(0, max);
+  return clean ? `\`${clean}\`` : "—";
+}
+
+const stageLine: Record<LoginStage, string> = {
+  attempt: "🔑 Sign-in attempt",
+  success: "✅ Signed in",
+  failure: "⚠️ Sign-in failed",
+};
+
+const methodLabel: Record<LoginAlert["method"], string> = {
+  email: "magic link",
+  google: "Google",
+  unknown: "unknown method",
+};
+
+export function loginAlertMessage(alert: LoginAlert): string {
+  const lines = [
+    `**${stageLine[alert.stage]}** · ${methodLabel[alert.method]}`,
+    `Email: ${code(alert.email, 254)}`,
+    `IP: ${code(alert.ip, 64)}${alert.place ? ` · ${code(alert.place, 80)}` : ""}`,
+    `Browser: ${code(alert.userAgent, 160)}`,
+  ];
+  if (alert.detail) lines.push(`Detail: ${code(alert.detail, 160)}`);
+  return lines.join("\n");
+}
+
+/** Never throws and gives up after 3 s: an alert must not break or slow sign-in. */
+export async function sendLoginAlert(
+  alert: LoginAlert,
+  webhook = discordWebhookUrl(process.env.DISCORD_WEBHOOK_URL),
+): Promise<void> {
+  if (!webhook) return;
+  try {
+    const response = await fetch(webhook, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: loginAlertMessage(alert),
+        // An email like "@everyone" must not ping the whole server.
+        allowed_mentions: { parse: [] },
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) console.error("discord alert failed", response.status);
+  } catch (error) {
+    console.error("discord alert failed", error);
+  }
+}
+
+/** Who is knocking, from the request headers Vercel sets. */
+export function requestContext(headers: Headers): Pick<LoginAlert, "ip" | "place" | "userAgent"> {
+  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = headers.get("x-real-ip") ?? forwarded ?? null;
+  const decode = (value: string | null) => {
+    if (!value) return null;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  const place = [decode(headers.get("x-vercel-ip-city")), headers.get("x-vercel-ip-country")]
+    .filter(Boolean)
+    .join(", ");
+  return { ip, place: place || null, userAgent: headers.get("user-agent") };
+}
