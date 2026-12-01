@@ -16,6 +16,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.util.Log
 import android.hardware.Sensor
@@ -44,18 +47,23 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
     private val sensors = app.getSystemService(SensorManager::class.java)
     private val locations = app.getSystemService(LocationManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private var heading = 0.0
-    private var pitch = 0.0
-    private var roll = 0.0
-    private var haveMotion = false
-    private var bump = false
-    private var flipped = false
+    // Written on the main thread by sensor callbacks, read once a second by telemetry.
+    @Volatile private var heading = 0.0
+    @Volatile private var pitch = 0.0
+    @Volatile private var roll = 0.0
+    @Volatile private var haveMotion = false
+    @Volatile private var flipped = false
     private var wasFlipped = false
-    private var lastBumpAt = 0L
-    private var lux: Double? = null
-    private var pressure: Double? = null
-    private var satellites = 0
-    private var location: Location? = null
+    @Volatile private var lastBumpAt = 0L
+    @Volatile private var lux: Double? = null
+    @Volatile private var pressure: Double? = null
+    @Volatile private var satellites = 0
+    @Volatile private var location: Location? = null
+    @Volatile private var nrShown = false
+    private var displayCallback: Any? = null
+    private val rotation = FloatArray(9)
+    private val upright = FloatArray(9)
+    private val orientation = FloatArray(3)
     var onEvent: ((String) -> Unit)? = null
 
     private val gnss = object : GnssStatus.Callback() {
@@ -70,6 +78,7 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
 
     @SuppressLint("MissingPermission")
     fun start() {
+        watchDisplayInfo()
         sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, handler)
         }
@@ -83,10 +92,12 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
         }
         try {
-            if (locations.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            // Register even when the provider is off right now: updates start when it is switched on.
+            val providers = locations.allProviders
+            if (LocationManager.GPS_PROVIDER in providers) {
                 locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0f, this, Looper.getMainLooper())
             }
-            if (locations.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            if (LocationManager.NETWORK_PROVIDER in providers) {
                 locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5_000, 0f, this, Looper.getMainLooper())
             }
             @Suppress("DEPRECATION")
@@ -101,6 +112,7 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
     }
 
     fun stop() {
+        unwatchDisplayInfo()
         sensors.unregisterListener(this)
         runCatching { locations.removeUpdates(this) }
         runCatching { locations.unregisterGnssStatusCallback(gnss) }
@@ -111,6 +123,7 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
         val pressureNow = pressure
         return SensorSnapshot(
             gps = location?.let { fix ->
+                val ageMs = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000
                 GpsFix(
                     lat = fix.latitude,
                     lon = fix.longitude,
@@ -119,11 +132,11 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
                     speed = if (fix.hasSpeed()) fix.speed.toDouble() else 0.0,
                     bearing = if (fix.hasBearing()) fix.bearing.toDouble() else 0.0,
                     sats = satellites,
-                    fix = fix.provider == LocationManager.GPS_PROVIDER,
+                    fix = isFreshFix(fix.provider == LocationManager.GPS_PROVIDER, ageMs),
                 )
             },
             motion = if (haveMotion) {
-                MotionSample(heading, pitch, roll, bump, flipped)
+                MotionSample(heading, pitch, roll, recentBump(SystemClock.elapsedRealtime(), lastBumpAt), flipped)
             } else {
                 null
             },
@@ -136,17 +149,17 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_ROTATION_VECTOR -> {
-                val matrix = FloatArray(9)
-                val orientation = FloatArray(3)
-                SensorManager.getRotationMatrixFromVector(matrix, event.values)
-                SensorManager.getOrientation(matrix, orientation)
-                var degrees = Math.toDegrees(orientation[0].toDouble())
-                if (degrees < 0) degrees += 360.0
-                heading = degrees
+                SensorManager.getRotationMatrixFromVector(rotation, event.values)
+                // Kevin's phone stands in portrait with the back camera facing forward.
+                // Remapping makes heading the camera's direction and upright pitch/roll zero,
+                // instead of the gimbal-locked angles of a phone lying flat.
+                SensorManager.remapCoordinateSystem(rotation, SensorManager.AXIS_X, SensorManager.AXIS_Z, upright)
+                SensorManager.getOrientation(upright, orientation)
+                heading = compassDegrees(Math.toDegrees(orientation[0].toDouble()))
                 pitch = Math.toDegrees(orientation[1].toDouble())
                 roll = Math.toDegrees(orientation[2].toDouble())
                 haveMotion = true
-                val nowFlipped = abs(pitch) > 110 || abs(roll) > 110
+                val nowFlipped = fallenOver(pitch, roll)
                 if (nowFlipped && !wasFlipped) onEvent?.invoke("flipped")
                 wasFlipped = nowFlipped
                 flipped = nowFlipped
@@ -157,10 +170,9 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
                         event.values[1] * event.values[1] +
                         event.values[2] * event.values[2],
                 )
-                val now = android.os.SystemClock.elapsedRealtime()
+                val now = SystemClock.elapsedRealtime()
                 val hit = abs(magnitude - 9.81f) > 18f
-                bump = hit
-                if (hit && now - lastBumpAt > 1_500) {
+                if (hit && now - lastBumpAt > BUMP_HOLD_MS) {
                     lastBumpAt = now
                     onEvent?.invoke("bump")
                 }
@@ -227,9 +239,40 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
         val kind = try {
             telephony.dataNetworkType
         } catch (error: SecurityException) {
-            return "LTE"
+            // No phone-state grant: the display info can still tell 5G apart.
+            return if (nrShown) "5G" else "LTE"
         }
-        return if (kind == TelephonyManager.NETWORK_TYPE_NR) "5G" else "LTE"
+        return if (kind == TelephonyManager.NETWORK_TYPE_NR || nrShown) "5G" else "LTE"
+    }
+
+    /**
+     * 5G non-standalone reports LTE as the data type. The display info is what the
+     * status bar uses to show "5G", so that is the signal for it (Android 12+).
+     */
+    private fun watchDisplayInfo() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val telephony = app.getSystemService(TelephonyManager::class.java) ?: return
+        val callback = object : TelephonyCallback(), TelephonyCallback.DisplayInfoListener {
+            override fun onDisplayInfoChanged(info: TelephonyDisplayInfo) {
+                nrShown = info.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA ||
+                    info.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED ||
+                    info.networkType == TelephonyManager.NETWORK_TYPE_NR
+            }
+        }
+        try {
+            telephony.registerTelephonyCallback(app.mainExecutor, callback)
+            displayCallback = callback
+        } catch (error: SecurityException) {
+            Log.e(TAG, "display info permission", error)
+        }
+    }
+
+    private fun unwatchDisplayInfo() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val callback = displayCallback as? TelephonyCallback ?: return
+        runCatching { app.getSystemService(TelephonyManager::class.java)?.unregisterTelephonyCallback(callback) }
+        displayCallback = null
+        nrShown = false
     }
 
     @SuppressLint("MissingPermission")
