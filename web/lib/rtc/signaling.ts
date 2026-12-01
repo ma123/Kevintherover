@@ -32,37 +32,60 @@ export function openRobotChannel(
 ): SignalingPort {
   let channel: RealtimeChannel | null = null;
   let handlers: SignalingHandlers | null = null;
+  let closed = false;
+
+  async function join(): Promise<void> {
+    // A private channel is authorised by the signed-in user's JWT. Hand it to
+    // Realtime before joining: otherwise the join can go out with only the public
+    // API key, Realtime checks the policies as `anon`, and answers "Unauthorized".
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (token) {
+        await supabase.realtime.setAuth(token);
+      } else {
+        console.error("signal channel: no session, joining without a user token");
+      }
+    } catch (error) {
+      console.error("signal channel: realtime auth failed", error);
+    }
+    if (closed) return;
+
+    const current = supabase.channel(robotChannelTopic(robotId), {
+      config: {
+        private: true,
+        broadcast: { self: false },
+        presence: { enabled: true, key: `${presence.role}:${crypto.randomUUID()}` },
+      },
+    });
+    channel = current;
+    current.on("broadcast", { event: SIGNAL_EVENT }, (message: unknown) => {
+      const parsed = parseSignal(unwrap(message));
+      if (parsed) handlers?.onSignal(parsed);
+    });
+    current.on("presence", { event: "sync" }, () => {
+      handlers?.onRobotPresence(robotPresent(current.presenceState()));
+    });
+    current.subscribe((status, error) => {
+      if (status === "SUBSCRIBED") {
+        void current.track(presence);
+        handlers?.onStatus("joined");
+        return;
+      }
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.error("signal channel", status, error);
+        handlers?.onStatus("error");
+        return;
+      }
+      if (status === "CLOSED") handlers?.onStatus("closed");
+    });
+  }
 
   return {
     start(next) {
       handlers = next;
-      channel = supabase.channel(robotChannelTopic(robotId), {
-        config: {
-          private: true,
-          broadcast: { self: false },
-          presence: { enabled: true, key: `${presence.role}:${crypto.randomUUID()}` },
-        },
-      });
-      channel.on("broadcast", { event: SIGNAL_EVENT }, (message: unknown) => {
-        const parsed = parseSignal(unwrap(message));
-        if (parsed) handlers?.onSignal(parsed);
-      });
-      channel.on("presence", { event: "sync" }, () => {
-        handlers?.onRobotPresence(robotPresent(channel?.presenceState()));
-      });
-      channel.subscribe((status, error) => {
-        if (status === "SUBSCRIBED") {
-          void channel?.track(presence);
-          handlers?.onStatus("joined");
-          return;
-        }
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("signal channel", status, error);
-          handlers?.onStatus("error");
-          return;
-        }
-        if (status === "CLOSED") handlers?.onStatus("closed");
-      });
+      closed = false;
+      void join();
     },
     send(message) {
       if (!channel) return;
@@ -76,6 +99,7 @@ export function openRobotChannel(
         });
     },
     close() {
+      closed = true;
       handlers = null;
       if (!channel) return;
       const current = channel;

@@ -465,7 +465,8 @@ export function MissionControl({
                     <span className={`h-2.5 w-2.5 shrink-0 rounded-full border border-ink ${dotClass(link)}`} />
                     <span className="truncate">{robot.name}</span>
                   </span>
-                  <span className="block truncate text-xs">
+                  {/* "Last seen 3 min ago" is computed from the clock, so server and browser can differ by a minute. */}
+                  <span className="block truncate text-xs" suppressHydrationWarning>
                     {link === "offline"
                       ? `Last seen ${formatWhen(robot.lastSeenAt)}`
                       : `${linkLabel[link]}${phone ? ` · ${Math.round(phone.battery)}%` : ""}`}
