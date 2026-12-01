@@ -206,7 +206,7 @@ class RobotRuntime(private val app: Application) {
             dispatcher = callDispatcher,
             webBaseUrl = secrets.webBaseUrl,
             accessToken = { supabase.auth.currentAccessTokenOrNull().orEmpty() },
-            onSignal = { message -> signal?.send(message) },
+            sendSignal = { message -> signal?.send(message) },
             onCommand = { command -> onCommand(command) },
             onLink = { live ->
                 linkLive = live

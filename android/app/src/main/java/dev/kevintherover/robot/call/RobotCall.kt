@@ -71,7 +71,11 @@ class RobotCall(
     private val dispatcher: CoroutineDispatcher,
     private val webBaseUrl: String,
     private val accessToken: suspend () -> String,
-    private val onSignal: (SignalMessage) -> Unit,
+    /**
+     * Sends a signal to the operator. Not named onSignal: the member function
+     * onSignal(message) below would win the call and swallow every outgoing signal.
+     */
+    private val sendSignal: (SignalMessage) -> Unit,
     private val onCommand: (OperatorCommand) -> Unit,
     private val onLink: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
@@ -176,7 +180,7 @@ class RobotCall(
     fun hangup(sendBye: Boolean = true) {
         val current = session
         generation.incrementAndGet()
-        if (sendBye && current != null) onSignal(ByeSignal(current))
+        if (sendBye && current != null) sendSignal(ByeSignal(current))
         scope.launch { mutex.withLock { releasePeer() } }
     }
 
@@ -260,7 +264,7 @@ class RobotCall(
         val answer = connection.createLocalAnswer()
         connection.setLocal(answer)
         if (ticket != generation.get()) return
-        onSignal(AnswerSignal(sessionId, answer.description))
+        sendSignal(AnswerSignal(sessionId, answer.description))
         Log.i(TAG, "answer sent $sessionId")
         onStage("Call: answer sent")
     }
@@ -285,7 +289,7 @@ class RobotCall(
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
         override fun onIceCandidate(candidate: IceCandidate?) {
             if (candidate == null || session != sessionId) return
-            onSignal(
+            sendSignal(
                 CandidateSignal(
                     session = sessionId,
                     from = "robot",

@@ -42,9 +42,7 @@ fun createRobotClient(context: Context, secrets: AppSecrets): SupabaseClient {
         }
         install(Postgrest)
         install(Realtime) {
-            // Protocol 2.0.0 (the supabase-kt default) sends broadcasts as binary frames.
-            // Those never reached the browser, so the operator never got the answer or the
-            // phone's ICE candidates. 1.0.0 sends plain JSON, the same as supabase-js.
+            // Plain JSON frames, the same wire format supabase-js uses on the web.
             vsn = RealtimeProtocolVersion.V1
         }
     }
