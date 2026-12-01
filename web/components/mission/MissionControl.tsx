@@ -529,6 +529,20 @@ export function MissionControl({
                       </span>
                     ) : null}
                   </div>
+                  {selectedSnap.pip ? (
+                    <button
+                      type="button"
+                      onClick={() => setCamera(facing === "back" ? "front" : "back")}
+                      disabled={!live}
+                      aria-label={`Swap cameras: put the ${facing === "back" ? "front" : "back"} camera in the big picture`}
+                      className="group absolute right-3 top-12 w-28 border-2 border-ink bg-ink sm:w-40 lg:w-48"
+                    >
+                      <RobotVideo stream={selectedSnap.pip} muted className="aspect-[4/3] w-full object-cover" />
+                      <span className="absolute bottom-0 left-0 right-0 bg-ink/80 px-1.5 py-0.5 text-left text-xs text-cream group-hover:bg-sun group-hover:text-ink">
+                        {facing === "back" ? "Front" : "Back"} cam · tap to swap
+                      </span>
+                    </button>
+                  ) : null}
                   <div className="absolute bottom-3 left-3 bg-ink/80 px-3 py-2 text-cream">
                     <span className="font-display text-2xl font-semibold tabular-nums sm:text-3xl">
                       {telemetry?.gps ? kmh(telemetry.gps.speed) : "0.0"}

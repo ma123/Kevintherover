@@ -9,6 +9,8 @@ export type ConnectionSnapshot = {
   telemetry: TelemetryMessage | null;
   event: EventMessage | null;
   stream: MediaStream | null;
+  /** The phone's other camera, when it can send both at once. Null otherwise. */
+  pip: MediaStream | null;
   error: string | null;
   pingMs: number | null;
 };
@@ -22,6 +24,7 @@ export function emptySnapshot(robotId: string): ConnectionSnapshot {
     telemetry: null,
     event: null,
     stream: null,
+    pip: null,
     error: null,
     pingMs: null,
   };

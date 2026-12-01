@@ -1,6 +1,7 @@
 package dev.kevintherover.robot.call
 
 import android.content.Context
+import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -22,7 +23,9 @@ import dev.kevintherover.robot.protocol.pongJson
 import dev.kevintherover.robot.protocol.telemetryJson
 import dev.kevintherover.robot.protocol.TelemetryMessage
 import dev.kevintherover.robot.rtc.CandidateBuffer
+import dev.kevintherover.robot.rtc.CaptureProfile
 import dev.kevintherover.robot.rtc.FULL_FALLBACK
+import dev.kevintherover.robot.rtc.PIP_PROFILE
 import dev.kevintherover.robot.rtc.StatRecord
 import dev.kevintherover.robot.rtc.captureProfile
 import dev.kevintherover.robot.rtc.inboundAudioLevel
@@ -49,9 +52,11 @@ import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
+import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpSender
+import org.webrtc.RtpTransceiver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
@@ -94,10 +99,13 @@ class RobotCall(
     private var pc: PeerConnection? = null
     private var channel: DataChannel? = null
     private var session: String? = null
-    private var capturer: Camera2Capturer? = null
-    private var surfaceHelper: SurfaceTextureHelper? = null
-    private var videoSource: VideoSource? = null
-    private var videoTrack: VideoTrack? = null
+    /** The camera in the big picture; its facing is [facing]. */
+    private var mainCamera: Camera? = null
+    /** The other camera, sent as a small second picture when the phone can run both at once. */
+    private var pipCamera: Camera? = null
+    private var pipSender: RtpSender? = null
+    /** The second camera captures and sends only for the selected robot (quality "full"). */
+    private var pipOn = false
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
     private var videoSender: RtpSender? = null
@@ -252,7 +260,7 @@ class RobotCall(
         if (ticket != generation.get()) return
         startCapture()
         val localStreamIds = listOf("kevin")
-        videoTrack?.let { videoSender = connection.addTrack(it, localStreamIds) }
+        attachVideo(connection, localStreamIds)
         audioTrack?.let { connection.addTrack(it, localStreamIds) }
         applyQuality(quality)
 
@@ -401,25 +409,19 @@ class RobotCall(
     private fun startCapture() {
         val peerFactory = factory ?: return
         val enumerator = Camera2Enumerator(appContext)
-        val cameraName = cameraName(enumerator, facing) ?: enumerator.deviceNames.firstOrNull()
-        if (cameraName == null) {
+        val mainName = cameraName(enumerator, facing) ?: enumerator.deviceNames.firstOrNull()
+        if (mainName == null) {
             onError("I couldn't open the camera. I'll still take commands.")
         } else {
-            try {
-                val helper = SurfaceTextureHelper.create("kevin-capture", egl?.eglBaseContext)
-                val source = peerFactory.createVideoSource(false)
-                val camera = Camera2Capturer(appContext, cameraName, cameraEvents)
-                camera.initialize(helper, appContext, source.capturerObserver)
-                val profile = captureProfile(quality)
-                camera.startCapture(profile.width, profile.height, profile.frameRate)
-                val track = peerFactory.createVideoTrack("kevin-video", source)
-                surfaceHelper = helper
-                videoSource = source
-                capturer = camera
-                videoTrack = track
-            } catch (error: Exception) {
-                Log.e(TAG, "camera failed", error)
-                onError("I couldn't open the camera. I'll still take commands.")
+            facing = if (enumerator.isFrontFacing(mainName)) "front" else "back"
+            mainCamera = openCamera(peerFactory, mainName, captureProfile(quality), "kevin-video")
+            if (mainCamera == null) onError("I couldn't open the camera. I'll still take commands.")
+            val otherName = cameraName(enumerator, if (facing == "front") "back" else "front")
+            if (mainCamera != null && otherName != null && canRunBoth(mainName, otherName)) {
+                // Not every phone can stream both cameras. Without it, the operator keeps one
+                // picture and the camera switch, exactly as before.
+                pipCamera = openCamera(peerFactory, otherName, PIP_PROFILE, "kevin-video-2")
+                Log.i(TAG, if (pipCamera != null) "both cameras on" else "second camera refused")
             }
         }
         try {
@@ -439,9 +441,119 @@ class RobotCall(
         }
     }
 
+    private fun openCamera(
+        peerFactory: PeerConnectionFactory,
+        name: String,
+        profile: CaptureProfile,
+        trackId: String,
+    ): Camera? {
+        var helper: SurfaceTextureHelper? = null
+        var source: VideoSource? = null
+        var capturer: Camera2Capturer? = null
+        return try {
+            val holder = arrayOfNulls<Camera>(1)
+            val newHelper: SurfaceTextureHelper =
+                SurfaceTextureHelper.create("kevin-capture-$trackId", egl?.eglBaseContext)
+                    ?: error("no capture surface")
+            helper = newHelper
+            val newSource: VideoSource = peerFactory.createVideoSource(false)
+            source = newSource
+            val newCapturer = Camera2Capturer(appContext, name, cameraEvents(holder))
+            capturer = newCapturer
+            newCapturer.initialize(newHelper, appContext, newSource.capturerObserver)
+            newCapturer.startCapture(profile.width, profile.height, profile.frameRate)
+            val track: VideoTrack = peerFactory.createVideoTrack(trackId, newSource)
+            Camera(newHelper, newSource, newCapturer, track).also { holder[0] = it }
+        } catch (error: Exception) {
+            Log.e(TAG, "camera $name failed", error)
+            runCatching { capturer?.stopCapture() }
+            capturer?.dispose()
+            source?.dispose()
+            helper?.dispose()
+            null
+        }
+    }
+
+    /** Android 11+ lists the camera pairs that may stream together. Older phones: one at a time. */
+    private fun canRunBoth(first: String, second: String): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val manager = appContext.getSystemService(CameraManager::class.java) ?: return false
+        return runCatching {
+            manager.concurrentCameraIds.any { set -> first in set && second in set }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Puts the cameras on the operator's video slots: the first slot is the big picture,
+     * the second the small one. An operator page with one slot gets the main camera only.
+     */
+    private fun attachVideo(connection: PeerConnection, streamIds: List<String>) {
+        val slots = connection.transceivers.filter {
+            it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO
+        }
+        val main = mainCamera
+        if (slots.isEmpty()) {
+            main?.let { videoSender = connection.addTrack(it.track, streamIds) }
+            dropPip()
+            return
+        }
+        if (main != null) {
+            slots[0].sender.setTrack(main.track, false)
+            slots[0].setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY)
+            videoSender = slots[0].sender
+        }
+        val pip = pipCamera
+        val second = slots.getOrNull(1)
+        if (pip != null && second != null) {
+            second.sender.setTrack(pip.track, false)
+            second.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY)
+            pipSender = second.sender
+            pipOn = true
+        } else {
+            second?.setDirection(RtpTransceiver.RtpTransceiverDirection.INACTIVE)
+            dropPip()
+        }
+    }
+
+    /** Stops the second camera, for example when it fails mid-call. The main picture stays. */
+    private fun dropPip() {
+        pipSender?.setTrack(null, false)
+        pipSender = null
+        pipCamera?.release()
+        pipCamera = null
+        pipOn = false
+    }
+
     private fun switchFacing(next: String) {
         if (next != "front" && next != "back" || next == facing) return
-        val camera = capturer
+        val main = mainCamera
+        val pip = pipCamera
+        val pipOut = pipSender
+        val mainOut = videoSender
+        if (main != null && pip != null && pipOut != null && mainOut != null) {
+            // Both cameras are open: swap which one fills the big picture. No renegotiation.
+            val wasOn = pipOn
+            if (!wasOn) {
+                // The camera moving to the big picture was paused; wake it first.
+                val profile = captureProfile(quality)
+                try {
+                    pip.capturer.startCapture(profile.width, profile.height, profile.frameRate)
+                } catch (error: Exception) {
+                    Log.e(TAG, "camera swap failed", error)
+                    onError("I couldn't turn the camera around.")
+                    return
+                }
+            }
+            mainOut.setTrack(pip.track, false)
+            pipOut.setTrack(if (wasOn) main.track else null, false)
+            if (!wasOn) runCatching { main.capturer.stopCapture() }
+            mainCamera = pip
+            pipCamera = main
+            facing = next
+            applyQuality(quality)
+            return
+        }
+        val camera = main?.capturer
         if (camera == null) {
             // No call yet: the next call opens this camera.
             facing = next
@@ -474,8 +586,9 @@ class RobotCall(
     }
 
     private fun applyQuality(level: String) {
-        val camera = capturer
+        val camera = mainCamera?.capturer
         val profile = captureProfile(level)
+        applyPip(level == "full")
         if (camera != null) {
             try {
                 camera.changeCaptureFormat(profile.width, profile.height, profile.frameRate)
@@ -490,7 +603,36 @@ class RobotCall(
                 }
             }
         }
-        val sender = videoSender ?: return
+        videoSender?.let { setEncoding(it, profile) }
+    }
+
+    /** Second camera on for the selected robot only, so thumbnails don't burn data and battery. */
+    private fun applyPip(wanted: Boolean) {
+        val pip = pipCamera ?: return
+        val out = pipSender ?: return
+        try {
+            when {
+                wanted && !pipOn -> {
+                    pip.capturer.startCapture(PIP_PROFILE.width, PIP_PROFILE.height, PIP_PROFILE.frameRate)
+                    out.setTrack(pip.track, false)
+                    pipOn = true
+                }
+                !wanted && pipOn -> {
+                    out.setTrack(null, false)
+                    pip.capturer.stopCapture()
+                    pipOn = false
+                }
+                // After a swap this camera may still run at the big picture's size.
+                wanted -> pip.capturer.changeCaptureFormat(PIP_PROFILE.width, PIP_PROFILE.height, PIP_PROFILE.frameRate)
+            }
+            setEncoding(out, PIP_PROFILE)
+        } catch (error: Exception) {
+            Log.e(TAG, "second camera failed", error)
+            dropPip()
+        }
+    }
+
+    private fun setEncoding(sender: RtpSender, profile: CaptureProfile) {
         val params = sender.parameters
         val encodings = params.encodings
         if (encodings.isEmpty()) return
@@ -537,15 +679,12 @@ class RobotCall(
         channel?.unregisterObserver()
         channel?.close()
         channel = null
-        runCatching { capturer?.stopCapture() }
-        capturer?.dispose()
-        capturer = null
-        videoTrack?.dispose()
-        videoTrack = null
-        videoSource?.dispose()
-        videoSource = null
-        surfaceHelper?.dispose()
-        surfaceHelper = null
+        mainCamera?.release()
+        mainCamera = null
+        pipCamera?.release()
+        pipCamera = null
+        pipSender = null
+        pipOn = false
         audioTrack?.dispose()
         audioTrack = null
         audioSource?.dispose()
@@ -586,10 +725,20 @@ class RobotCall(
         }
     }
 
-    private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
+    private fun cameraEvents(holder: Array<Camera?>) = object : CameraVideoCapturer.CameraEventsHandler {
         override fun onCameraError(errorDescription: String?) {
             Log.e(TAG, "camera $errorDescription")
-            onError("I couldn't open the camera. I'll still take commands.")
+            scope.launch {
+                mutex.withLock {
+                    val camera = holder[0]
+                    if (camera != null && camera === pipCamera) {
+                        // Losing the small picture is not worth an alarm; keep the main one.
+                        dropPip()
+                    } else {
+                        onError("I couldn't open the camera. I'll still take commands.")
+                    }
+                }
+            }
         }
         override fun onCameraDisconnected() = Unit
         override fun onCameraFreezed(errorDescription: String?) {
@@ -598,6 +747,21 @@ class RobotCall(
         override fun onCameraOpening(cameraName: String?) = Unit
         override fun onFirstFrameAvailable() = Unit
         override fun onCameraClosed() = Unit
+    }
+
+    private class Camera(
+        val helper: SurfaceTextureHelper,
+        val source: VideoSource,
+        val capturer: Camera2Capturer,
+        val track: VideoTrack,
+    ) {
+        fun release() {
+            runCatching { capturer.stopCapture() }
+            capturer.dispose()
+            track.dispose()
+            source.dispose()
+            helper.dispose()
+        }
     }
 
     private companion object {

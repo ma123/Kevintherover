@@ -33,16 +33,20 @@ The operator is always the offerer. `session` is a new UUID for each peer connec
 The operator offer contains:
 
 - a video transceiver, `recvonly`
+- a second video transceiver, `recvonly`: the phone's other camera as a small picture
 - an audio transceiver, `sendrecv` (the operator microphone track is added on the first push-to-talk and stays disabled until the button or the T key is held)
 - a data channel named `control`, unordered, `maxRetransmits: 0`
 
 The phone answers with Unified Plan, adds the camera and microphone after `setRemoteDescription`, and plays the operator's audio on the loudspeaker.
+
+The first video transceiver carries the camera named by `cam` (the big picture). If the phone can stream both cameras at once (Android 11+ `CameraManager.getConcurrentCameraIds()`), the second carries the other camera at 320×240, 15 fps, 250 kbps. Otherwise the second is `inactive` and `cam` switches the one camera as before. With both on, `cam` swaps the tracks between the two senders, so no renegotiation happens. If the second camera fails mid-call the phone drops it; the operator page hides the small picture while its track is muted. Telemetry `media` describes the big picture; `bitrateKbps` is the sum of both.
 
 The operator switches quality with a data-channel message. The phone applies it with a capture-format change and RTP sender parameters (`maxBitrate`, `maxFramerate`).
 
 | Level | Size | Frame rate | Max bitrate |
 | --- | --- | --- | --- |
 | `thumb` | 320×240 | 10 fps | 150 kbps |
+| second camera | 320×240 | 15 fps | 250 kbps |
 | `full` | 1280×720, or 640×480 if the camera cannot do 720p | 24–30 fps | 1.5 Mbps |
 
 Thumbnails stay on `thumb`. The selected robot is asked for `full`, and its audio element is the one that can be unmuted.
