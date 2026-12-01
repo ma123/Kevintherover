@@ -1,3 +1,4 @@
+import { isAuthApiError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { MissionControl } from "@/components/mission/MissionControl";
 import { isAnonymousValue } from "@/lib/auth";
@@ -18,7 +19,13 @@ export default async function RobotsPage() {
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) {
     if (error) console.error("app session failed", error);
-    redirect("/login");
+    // Auth rejected the session: clear the cookies, or /login would bounce straight back.
+    if (!error || isAuthApiError(error)) {
+      if (error?.status === 429) redirect("/login?error=busy");
+      redirect("/auth/expired");
+    }
+    // Network or Auth outage: keep the session, but don't bounce.
+    redirect("/login?error=busy");
   }
   if (isAnonymousValue(data.user.is_anonymous)) {
     redirect("/login?error=robot");

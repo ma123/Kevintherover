@@ -3,6 +3,8 @@ export const loginErrors = {
   robot:
     "That session belongs to a robot. Sign in with your email to open mission control.",
   config: "Sign-in isn't plugged in yet.",
+  session: "Your session ended. Sign in again.",
+  busy: "Sign-in is busy right now. Wait a minute and try again.",
 } as const;
 
 export type LoginErrorCode = keyof typeof loginErrors;

@@ -25,7 +25,8 @@ export default async function LoginPage({
   const code = loginError(raw ?? null);
   const configured = publicSupabaseEnv() !== null;
 
-  if (configured) {
+  // With an error to show, never bounce to /app: that is how a stale session looped.
+  if (configured && !code) {
     let sub: unknown;
     let anonymous = false;
     try {
