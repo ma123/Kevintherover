@@ -35,7 +35,8 @@ export type NetworkType = "LTE" | "5G" | "WIFI" | "NONE";
 export type EventKind = "bump" | "flipped" | "ble_lost" | "ble_ok" | "low_battery";
 
 export type SignalMessage =
-  | { type: "offer"; session: string; sdp: string }
+  /** takeover: replace another window's live call instead of being told "busy". */
+  | { type: "offer"; session: string; sdp: string; takeover?: boolean }
   | { type: "answer"; session: string; sdp: string }
   | {
       type: "candidate";
@@ -45,7 +46,10 @@ export type SignalMessage =
       sdpMid: string | null;
       sdpMLineIndex: number | null;
     }
-  | { type: "bye"; session: string };
+  /** busy: the robot has a live operator. replaced: another window took over. */
+  | { type: "bye"; session: string; reason?: ByeReason };
+
+export type ByeReason = "busy" | "replaced";
 
 export type PresenceTrack =
   | { role: "robot"; appVersion: string }
@@ -178,11 +182,15 @@ export function parseSignal(value: unknown): SignalMessage | null {
   if (value.type === "offer" || value.type === "answer") {
     const sdp = text(value.sdp);
     if (!sdp) return null;
-    return value.type === "offer"
-      ? { type: "offer", session, sdp }
-      : { type: "answer", session, sdp };
+    if (value.type === "answer") return { type: "answer", session, sdp };
+    return value.takeover === true
+      ? { type: "offer", session, sdp, takeover: true }
+      : { type: "offer", session, sdp };
   }
-  if (value.type === "bye") return { type: "bye", session };
+  if (value.type === "bye") {
+    const reason = oneOf(value.reason, ["busy", "replaced"] as const);
+    return reason ? { type: "bye", session, reason } : { type: "bye", session };
+  }
   if (value.type === "candidate") {
     const from = oneOf(value.from, ["operator", "robot"] as const);
     const candidate = text(value.candidate);

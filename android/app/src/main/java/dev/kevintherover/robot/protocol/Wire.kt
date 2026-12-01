@@ -43,9 +43,15 @@ sealed interface SignalMessage {
     val session: String
 }
 
-data class OfferSignal(override val session: String, val sdp: String) : SignalMessage
+/** takeover: replace a live call from another window instead of getting "busy". */
+data class OfferSignal(
+    override val session: String,
+    val sdp: String,
+    val takeover: Boolean = false,
+) : SignalMessage
 data class AnswerSignal(override val session: String, val sdp: String) : SignalMessage
-data class ByeSignal(override val session: String) : SignalMessage
+/** reason: "busy" (a live operator already drives) or "replaced" (another window took over). */
+data class ByeSignal(override val session: String, val reason: String? = null) : SignalMessage
 data class CandidateSignal(
     override val session: String,
     val from: String,
@@ -147,9 +153,22 @@ data class PongMessage(val t: String = "pong", val ts: Long)
 data class EventMessage(val t: String = "event", val kind: String)
 
 fun signalJson(message: SignalMessage): JsonObject = when (message) {
-    is OfferSignal -> jsonObject("type" to "offer", "session" to message.session, "sdp" to message.sdp)
+    is OfferSignal -> if (message.takeover) {
+        JsonObject(
+            mapOf(
+                "type" to JsonPrimitive("offer"),
+                "session" to JsonPrimitive(message.session),
+                "sdp" to JsonPrimitive(message.sdp),
+                "takeover" to JsonPrimitive(true),
+            ),
+        )
+    } else {
+        jsonObject("type" to "offer", "session" to message.session, "sdp" to message.sdp)
+    }
     is AnswerSignal -> jsonObject("type" to "answer", "session" to message.session, "sdp" to message.sdp)
-    is ByeSignal -> jsonObject("type" to "bye", "session" to message.session)
+    is ByeSignal -> message.reason?.let {
+        jsonObject("type" to "bye", "session" to message.session, "reason" to it)
+    } ?: jsonObject("type" to "bye", "session" to message.session)
     is CandidateSignal -> JsonObject(
         buildMap {
             put("type", JsonPrimitive("candidate"))
@@ -173,9 +192,12 @@ fun parseSignal(value: JsonElement?): SignalMessage? {
     val record = value as? JsonObject ?: return null
     val session = record.text("session")?.takeIf { UUID.matches(it) } ?: return null
     return when (record.text("type")) {
-        "offer" -> record.text("sdp")?.takeIf { it.isNotEmpty() }?.let { OfferSignal(session, it) }
+        "offer" -> record.text("sdp")?.takeIf { it.isNotEmpty() }?.let { sdp ->
+            val takeover = (record["takeover"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
+            OfferSignal(session, sdp, takeover)
+        }
         "answer" -> record.text("sdp")?.takeIf { it.isNotEmpty() }?.let { AnswerSignal(session, it) }
-        "bye" -> ByeSignal(session)
+        "bye" -> ByeSignal(session, record.text("reason")?.takeIf { it == "busy" || it == "replaced" })
         "candidate" -> {
             val from = record.text("from")?.takeIf { it == "operator" || it == "robot" } ?: return null
             val candidate = record.text("candidate") ?: return null

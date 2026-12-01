@@ -37,6 +37,29 @@ describe("parseSignal", () => {
     );
   });
 
+  it("reads takeover offers and busy byes", () => {
+    assert.deepEqual(parseSignal({ type: "offer", session: SESSION, sdp: "v=0", takeover: true }), {
+      type: "offer",
+      session: SESSION,
+      sdp: "v=0",
+      takeover: true,
+    });
+    assert.deepEqual(parseSignal({ type: "offer", session: SESSION, sdp: "v=0", takeover: "yes" }), {
+      type: "offer",
+      session: SESSION,
+      sdp: "v=0",
+    });
+    assert.deepEqual(parseSignal({ type: "bye", session: SESSION, reason: "busy" }), {
+      type: "bye",
+      session: SESSION,
+      reason: "busy",
+    });
+    assert.deepEqual(parseSignal({ type: "bye", session: SESSION, reason: "nope" }), {
+      type: "bye",
+      session: SESSION,
+    });
+  });
+
   it("rejects a session that is not a uuid", () => {
     assert.equal(parseSignal({ type: "bye", session: "nope" }), null);
     assert.equal(parseSignal({ type: "offer", session: SESSION }), null);

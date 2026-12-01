@@ -22,6 +22,8 @@ Broadcast event name: `signal`.
 { "type": "answer", "session": "<uuid>", "sdp": "..." }
 { "type": "candidate", "session": "<uuid>", "from": "operator", "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0 }
 { "type": "bye", "session": "<uuid>" }
+{ "type": "bye", "session": "<uuid>", "reason": "busy" }
+{ "type": "offer", "session": "<uuid>", "sdp": "...", "takeover": true }
 ```
 
 `from` is `"operator"` or `"robot"`. `sdpMid` and `sdpMLineIndex` may be null.
@@ -123,4 +125,8 @@ B <mV>       motor battery, 1 Hz  example: B 7600
 
 ## Call lifetime
 
-Mission control subscribes to every owned robot and places a call when that robot's presence is online. The link is `connecting`, `live`, `reconnecting`, or `offline`. Reconnect waits 1s, then 2s, 4s, 8s, and then 15s, with a new session id each time. Going offline closes the peer connection and sends `bye`.
+Mission control subscribes to every owned robot and places a call when that robot's presence is online. The link is `connecting`, `live`, `reconnecting`, `busy`, or `offline`.
+
+One operator window drives a robot at a time. While its control channel is open, the phone answers any other offer with `bye` and `reason: "busy"`; that window shows "Busy elsewhere", asks again every 15 s, and offers "Take over here". A take-over offer carries `takeover: true`: the phone sends `bye` with `reason: "replaced"` to the old session and accepts the new one. The old window treats `replaced` like `busy`. Pages send `bye` on `pagehide`, so a reload frees the robot at once.
+
+Switching the robot on stage sends `stop` to the robot leaving it, turns its microphone off, and detaches the operator's microphone from every robot but the one on stage. Drive input to the new robot starts only after every key, stick, and gamepad axis is back at rest. Reconnect waits 1s, then 2s, 4s, 8s, and then 15s, with a new session id each time. Going offline closes the peer connection and sends `bye`.

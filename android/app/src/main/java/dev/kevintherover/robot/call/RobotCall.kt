@@ -98,7 +98,9 @@ class RobotCall(
     private var audioModule: JavaAudioDeviceModule? = null
     private var pc: PeerConnection? = null
     private var channel: DataChannel? = null
-    private var session: String? = null
+    @Volatile private var session: String? = null
+    /** True while an operator's control channel is open: a second window gets "busy". */
+    @Volatile private var live = false
     /** The camera in the big picture; its facing is [facing]. */
     private var mainCamera: Camera? = null
     /** The other camera, sent as a small second picture when the phone can run both at once. */
@@ -140,6 +142,18 @@ class RobotCall(
     fun onSignal(message: SignalMessage) {
         when (message) {
             is OfferSignal -> {
+                val current = session
+                if (live && current != null && current != message.session) {
+                    if (!message.takeover) {
+                        // Another window already drives. Say so instead of dropping its call,
+                        // or two windows would keep kicking each other off.
+                        Log.i(TAG, "busy, refusing offer ${message.session}")
+                        sendSignal(ByeSignal(message.session, "busy"))
+                        return
+                    }
+                    Log.i(TAG, "takeover by ${message.session}")
+                    sendSignal(ByeSignal(current, "replaced"))
+                }
                 Log.i(TAG, "offer received ${message.session}")
                 onStage("Call: offer received")
                 accept(message.session, message.sdp)
@@ -153,7 +167,7 @@ class RobotCall(
                 if (message.session == session) {
                     hangup(sendBye = false)
                     onCommand(dev.kevintherover.robot.protocol.StopCommand)
-                    onLink(false)
+                    setLink(false)
                 }
             }
             is AnswerSignal -> Unit
@@ -173,7 +187,7 @@ class RobotCall(
                     onError("I couldn't answer the call.")
                     if (ticket == generation.get()) {
                         releasePeer()
-                        onLink(false)
+                        setLink(false)
                         onCommand(dev.kevintherover.robot.protocol.StopCommand)
                     }
                 }
@@ -290,7 +304,7 @@ class RobotCall(
             }
             if (state == PeerConnection.IceConnectionState.FAILED) {
                 onCommand(dev.kevintherover.robot.protocol.StopCommand)
-                onLink(false)
+                setLink(false)
             }
         }
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
@@ -324,10 +338,10 @@ class RobotCall(
             // A late close from a replaced channel must not stop the wheels of the new call.
             if (channel !== incoming) return
             when (incoming.state()) {
-                DataChannel.State.OPEN -> onLink(true)
+                DataChannel.State.OPEN -> setLink(true)
                 DataChannel.State.CLOSED, DataChannel.State.CLOSING -> {
                     onCommand(dev.kevintherover.robot.protocol.StopCommand)
-                    onLink(false)
+                    setLink(false)
                 }
                 else -> Unit
             }
@@ -698,10 +712,15 @@ class RobotCall(
         previousBytes = 0.0
         previousMs = 0L
         restoreAudioRoute()
-        onLink(false)
+        setLink(false)
     }
 
-    private fun routeToSpeaker() {
+    private fun setLink(on: Boolean) {
+        live = on
+        onLink(on)
+    }
+
+        private fun routeToSpeaker() {
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         if (Build.VERSION.SDK_INT >= 31) {
             val speaker = audioManager.availableCommunicationDevices.firstOrNull {

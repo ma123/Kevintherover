@@ -30,6 +30,24 @@ class WireTest {
     }
 
     @Test
+    fun readsTakeoverAndBusy() {
+        val takeover = parseSignal(
+            Json.parseToJsonElement("""{"type":"offer","session":"$session","sdp":"v=0","takeover":true}"""),
+        ) as OfferSignal
+        assertTrue(takeover.takeover)
+        val plain = parseSignal(
+            Json.parseToJsonElement("""{"type":"offer","session":"$session","sdp":"v=0","takeover":"true"}"""),
+        ) as OfferSignal
+        assertFalse(plain.takeover)
+
+        val busy = signalJson(ByeSignal(session, "busy"))
+        assertEquals("busy", busy["reason"]?.jsonPrimitive?.content)
+        assertEquals(ByeSignal(session, "busy"), parseSignal(busy))
+        assertNull(signalJson(ByeSignal(session))["reason"])
+        assertEquals(ByeSignal(session), parseSignal(Json.parseToJsonElement("""{"type":"bye","session":"$session","reason":"nope"}""")))
+    }
+
+    @Test
     fun rejectsASessionThatIsNotAUuid() {
         assertNull(parseSignal(Json.parseToJsonElement("""{"type":"bye","session":"nope"}""")))
         assertNull(parseSignal(Json.parseToJsonElement("""{"type":"offer","session":"$session"}""")))

@@ -47,7 +47,14 @@ export function useFleet(robotIds: string[]) {
     managerRef.current = manager;
     manager.setRoster(idsRef.current ? idsRef.current.split(",") : []);
     const unsubscribe = manager.subscribe(setSnapshots);
+    // Hang up on reload or close, so the robot is free at once instead of telling
+    // the reloaded page it is busy with the old one.
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) manager.close();
+    };
+    window.addEventListener("pagehide", onPageHide);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       unsubscribe();
       manager.close();
       managerRef.current = null;
@@ -72,6 +79,9 @@ export function useFleet(robotIds: string[]) {
     },
     stopAll() {
       managerRef.current?.stopAll();
+    },
+    takeOver(id: string) {
+      managerRef.current?.takeOver(id);
     },
     setHear(on: boolean) {
       managerRef.current?.setHear(on);

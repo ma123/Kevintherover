@@ -10,6 +10,8 @@ type DriveHandlers = {
   onStopAll: () => void;
   limitPct: number;
   stick: Stick | null;
+  /** The robot on stage. When it changes, drive waits until every control is let go. */
+  target: string | null;
 };
 
 function isTyping(target: EventTarget | null): boolean {
@@ -55,6 +57,9 @@ export function useDriveInput(handlers: DriveHandlers): void {
     let suppressed = false;
     let moving = false;
     let padLost = false;
+    let target = latest.current.target;
+    // After a switch, a key or stick still held must not launch the new robot.
+    let armed = true;
 
     function stopNow() {
       if (!moving) return;
@@ -138,6 +143,12 @@ export function useDriveInput(handlers: DriveHandlers): void {
         stopNow();
         return;
       }
+      if (latest.current.target !== target) {
+        target = latest.current.target;
+        // The old robot already got a stop from the fleet; nothing more to send it.
+        moving = false;
+        armed = false;
+      }
       const command = commandFromInput({
         ...keys,
         stick,
@@ -145,9 +156,11 @@ export function useDriveInput(handlers: DriveHandlers): void {
         suppressed: false,
       });
       if (command === "stop") {
+        armed = true;
         stopNow();
         return;
       }
+      if (!armed) return;
       moving = true;
       latest.current.onDrive(command);
     }, 1000 / DRIVE_HZ);
