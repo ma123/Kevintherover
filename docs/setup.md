@@ -256,7 +256,7 @@ cp local.properties.example local.properties
 | `SUPABASE_ANON_KEY` | anon or publishable key |
 | `WEB_BASE_URL` | `https://your-host` or `http://192.168.x.x:3000` while you are on the same Wi-Fi |
 
-`WEB_BASE_URL` is the site that serves `GET /api/ice`. A phone cannot use `localhost` for your computer. Use the computer's LAN address, and allow cleartext HTTP for that local trial. The manifest already allows cleartext so a `http://` base URL works. Production should be `https`.
+`WEB_BASE_URL` is the site that serves `GET /api/ice`. A phone cannot use `localhost` for your computer. Use the computer's LAN address for a local trial. Debug builds allow cleartext HTTP, so a `http://` base URL works there. Release builds allow `https` only.
 
 Do not put `SUPABASE_SERVICE_ROLE_KEY` or `CLOUDFLARE_TURN_API_TOKEN` in this file. The app sends its user access token to `/api/ice` and receives short-lived TURN credentials. On LTE the call needs those Cloudflare variables set on the web app, from section 5.
 
@@ -271,11 +271,15 @@ cd android
 ./gradlew assembleDebug
 ```
 
-Install `app/build/outputs/apk/debug/app-debug.apk` on the phone (min Android 8). Grant camera, microphone, location, nearby devices, and notifications. The notification stays up while Kevin is paired, with a Stop button. Stop sends `S` to the board and drops the call. Tap the face to wake him again.
+Install `app/build/outputs/apk/debug/app-debug.apk` on the phone (min Android 8). Grant camera, microphone, location (precise and approximate), nearby devices, notifications, and on Android 13+ phone state, which only tells LTE from 5G. The app then asks once to be left out of battery optimisation; allow it for long drives. The notification stays up while Kevin is paired, with a Stop button. Tapping the notification opens the face. Stop sends `S` to the board and drops the call. Tap the face to wake him again.
 
-The face is mint. Sleeping means no operator yet. Happy means the control channel is open. Talking means the operator's voice is coming out of the speaker. Scared means a bump or the motor board went quiet. Tap the face to hide the status line.
+Mount the phone standing in portrait, with the back camera facing forward. Heading, pitch, and roll are measured for that position: upright is 0° pitch and 0° roll, and more than 60° either way counts as fallen over (`flipped`). A GPS position counts as a fix only while it is less than 10 seconds old.
 
-Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, and Kevin. The last board address is remembered. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board's own 400 ms stop is section 12.
+The whole screen is Kevin's face, mint with ink eyes and smile, as on the website. Sleeping means no operator yet. Happy means the control channel is open. Talking means the operator's voice is coming out of the speaker, and the mouth moves. Scared means a bump, a fall, or the motor board went quiet. Tap the face to hide the status line. Notes under the face clear themselves after 10 seconds.
+
+While the code is on screen, the phone asks every 5 seconds whether it was claimed. Once paired, it checks every 30 seconds, which is enough to notice a rename or a removal. If the signal channel cannot be joined, for example with no LTE at start-up, it retries after 1, 2, 4, 8, and then every 15 seconds.
+
+Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, and Kevin. The last board address is remembered. If neither search finds a board, the phone waits and starts over, so a board switched on later is still found. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board's own 400 ms stop is section 12.
 
 ## 12. Arduino Nano firmware
 

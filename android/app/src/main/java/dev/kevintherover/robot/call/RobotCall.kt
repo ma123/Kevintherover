@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -97,10 +98,13 @@ class RobotCall(
     private val candidates = CandidateBuffer<IceCandidate>()
     private val early = mutableMapOf<String, MutableList<IceCandidate>>()
 
+    @Volatile
     var facing: String = "back"
         private set
+    @Volatile
     var quality: String = "thumb"
         private set
+    @Volatile
     var micOn: Boolean = true
         private set
     private var previousBytes = 0.0
@@ -238,6 +242,8 @@ class RobotCall(
         applyQuality(quality)
 
         val queued = (early.remove(sessionId) ?: emptyList()) + candidates.flush()
+        // Candidates for older sessions will never be used.
+        early.clear()
         for (candidate in queued) connection.addIceCandidate(candidate)
 
         val answer = connection.createLocalAnswer()
@@ -283,6 +289,8 @@ class RobotCall(
     private fun dataObserver(incoming: DataChannel) = object : DataChannel.Observer {
         override fun onBufferedAmountChange(previousAmount: Long) = Unit
         override fun onStateChange() {
+            // A late close from a replaced channel must not stop the wheels of the new call.
+            if (channel !== incoming) return
             when (incoming.state()) {
                 DataChannel.State.OPEN -> onLink(true)
                 DataChannel.State.CLOSED, DataChannel.State.CLOSING -> {
@@ -300,12 +308,16 @@ class RobotCall(
                 parseOperatorCommand(Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)))
             }.getOrNull() ?: return
             when (command) {
-                is dev.kevintherover.robot.protocol.QualityCommand -> {
-                    quality = command.level
-                    scope.launch { applyQuality(command.level) }
+                // Camera, mic, and quality touch objects that releasePeer() disposes,
+                // so they run on the call thread under the same lock.
+                is dev.kevintherover.robot.protocol.QualityCommand -> scope.launch {
+                    mutex.withLock {
+                        quality = command.level
+                        applyQuality(command.level)
+                    }
                 }
-                is dev.kevintherover.robot.protocol.MicCommand -> setMic(command.on)
-                is dev.kevintherover.robot.protocol.CamCommand -> switchFacing(command.facing)
+                is dev.kevintherover.robot.protocol.MicCommand -> scope.launch { mutex.withLock { setMic(command.on) } }
+                is dev.kevintherover.robot.protocol.CamCommand -> scope.launch { mutex.withLock { switchFacing(command.facing) } }
                 is dev.kevintherover.robot.protocol.PingCommand -> sendJson(pongJson(command.ts).toString())
                 else -> Unit
             }
@@ -404,14 +416,25 @@ class RobotCall(
     }
 
     private fun switchFacing(next: String) {
-        if (next != "front" && next != "back") return
-        facing = next
-        val camera = capturer ?: return
+        if (next != "front" && next != "back" || next == facing) return
+        val camera = capturer
+        if (camera == null) {
+            // No call yet: the next call opens this camera.
+            facing = next
+            return
+        }
         val enumerator = Camera2Enumerator(appContext)
-        val name = cameraName(enumerator, next) ?: return
+        val name = cameraName(enumerator, next)
+        if (name == null) {
+            onError(if (next == "front") "This phone has no front camera." else "This phone has no back camera.")
+            return
+        }
         camera.switchCamera(
             object : CameraVideoCapturer.CameraSwitchHandler {
-                override fun onCameraSwitchDone(isFrontCamera: Boolean) = Unit
+                // Telemetry reports the camera that is really on, not the one asked for.
+                override fun onCameraSwitchDone(isFrontCamera: Boolean) {
+                    facing = if (isFrontCamera) "front" else "back"
+                }
                 override fun onCameraSwitchError(errorDescription: String?) {
                     Log.e(TAG, "camera switch $errorDescription")
                     onError("I couldn't turn the camera around.")
@@ -461,6 +484,11 @@ class RobotCall(
 
     private suspend fun readStats(): List<StatRecord> {
         val connection = pc ?: return emptyList()
+        // A peer closed mid-request may never answer; without a limit, telemetry would stall forever.
+        return withTimeoutOrNull(STATS_TIMEOUT_MS) { statsOf(connection) } ?: emptyList()
+    }
+
+    private suspend fun statsOf(connection: PeerConnection): List<StatRecord> {
         return suspendCancellableCoroutine { cont ->
             connection.getStats { report ->
                 val rows = report.statsMap.values.map { stat ->
@@ -550,6 +578,7 @@ class RobotCall(
 
     private companion object {
         const val TAG = "Kevin"
+        const val STATS_TIMEOUT_MS = 1_500L
     }
 }
 

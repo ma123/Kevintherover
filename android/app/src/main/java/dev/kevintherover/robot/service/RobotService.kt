@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.kevintherover.robot.KevinApp
@@ -32,11 +33,21 @@ class RobotService : Service() {
             return START_NOT_STICKY
         }
         val notification = notification()
-        if (Build.VERSION.SDK_INT >= 34 || (Build.VERSION.SDK_INT >= 29 && types != 0)) {
-            startForeground(NOTIFICATION_ID, notification, types)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 34 || (Build.VERSION.SDK_INT >= 29 && types != 0)) {
+                startForeground(NOTIFICATION_ID, notification, types)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (error: Exception) {
+            // A restart from the background may not hold camera or microphone access.
+            Log.e(TAG, "startForeground refused", error)
+            stopSelf()
+            return START_NOT_STICKY
         }
+        // A null intent is the system restarting the service after it killed the process.
+        // The runtime is new then, so wake it instead of showing an empty notification.
+        if (intent == null) (application as KevinApp).runtime.wake()
         return START_STICKY
     }
 
@@ -61,6 +72,15 @@ class RobotService : Service() {
             .setContentText("Camera, microphone, and the motor board stay on.")
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    1,
+                    Intent(this, dev.kevintherover.robot.MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
             .addAction(0, "Stop", stop)
             .build()
     }
@@ -87,6 +107,7 @@ class RobotService : Service() {
 
     companion object {
         const val ACTION_STOP = "dev.kevintherover.robot.STOP"
+        private const val TAG = "Kevin"
         private const val CHANNEL = "kevin-awake"
         private const val NOTIFICATION_ID = 7
     }

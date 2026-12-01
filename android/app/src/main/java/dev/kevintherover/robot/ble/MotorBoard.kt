@@ -60,8 +60,10 @@ class MotorBoard(context: Context) {
     private var scanGeneration = 0
     private var everConnected = false
     private var lost = false
+    private var connectGeneration = 0
     private val incoming = StringBuilder()
 
+    @Volatile
     var snapshot = BoardSnapshot()
         private set
     var onEvent: ((String) -> Unit)? = null
@@ -108,6 +110,7 @@ class MotorBoard(context: Context) {
     }
 
     private fun begin() {
+        if (!started) return
         val adapter = adapter()
         if (adapter == null || !adapter.isEnabled) {
             publish("off")
@@ -116,9 +119,17 @@ class MotorBoard(context: Context) {
         publish("scanning")
         val mac = prefs.getString(MAC, null)
         if (mac != null) {
-            connect(adapter.getRemoteDevice(mac))
+            val device = runCatching { adapter.getRemoteDevice(mac) }.getOrNull()
+            if (device == null) {
+                prefs.edit().remove(MAC).apply()
+                scan(byName = false)
+                return
+            }
+            connect(device)
+            val generation = connectGeneration
             handler.postDelayed({
-                if (snapshot.ble != "connected") {
+                // Only give up on this attempt; a newer connect or scan owns the radio now.
+                if (started && generation == connectGeneration && snapshot.ble != "connected") {
                     closeGatt()
                     scan(byName = false)
                 }
@@ -144,17 +155,21 @@ class MotorBoard(context: Context) {
         val generation = ++scanGeneration
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val name = result.device.name
-                if (byName && !knownName(name)) return
-                if (generation != scanGeneration) return
-                scanGeneration += 1
-                runCatching { scanner.stopScan(this) }
-                connect(result.device)
+                val callback = this
+                // Scan results arrive on a binder thread; the GATT state lives on the BLE thread.
+                handler.post {
+                    if (!started || generation != scanGeneration) return@post
+                    val name = runCatching { result.device.name }.getOrNull()
+                    if (byName && !knownName(name)) return@post
+                    scanGeneration += 1
+                    runCatching { scanner.stopScan(callback) }
+                    connect(result.device)
+                }
             }
 
             override fun onScanFailed(errorCode: Int) {
                 Log.e(TAG, "scan failed $errorCode")
-                scheduleReconnect()
+                handler.post { if (generation == scanGeneration) scheduleReconnect() }
             }
         }
         try {
@@ -167,13 +182,17 @@ class MotorBoard(context: Context) {
         handler.postDelayed({
             if (!started || generation != scanGeneration) return@postDelayed
             runCatching { scanner.stopScan(callback) }
-            if (snapshot.ble != "connected" && !byName) scan(byName = true)
+            if (snapshot.ble == "connected") return@postDelayed
+            // Service filter first, then names; after both, back off and start over,
+            // so a board switched on later is still found.
+            if (!byName) scan(byName = true) else scheduleReconnect()
         }, 8_000)
     }
 
     @SuppressLint("MissingPermission")
     private fun connect(device: BluetoothDevice) {
         closeGatt()
+        connectGeneration += 1
         publish("scanning")
         try {
             gatt = device.connectGatt(app, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
@@ -237,15 +256,17 @@ class MotorBoard(context: Context) {
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             if (Build.VERSION.SDK_INT >= 33) return
             @Suppress("DEPRECATION")
-            characteristic.value?.let { absorb(it) }
+            val copy = characteristic.value?.copyOf() ?: return
+            handler.post { absorb(copy) }
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-            absorb(value)
+            val copy = value.copyOf()
+            handler.post { absorb(copy) }
         }
 
         override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) snapshot = snapshot.copy(rssi = rssi)
+            if (status == BluetoothGatt.GATT_SUCCESS) handler.post { snapshot = snapshot.copy(rssi = rssi) }
         }
     }
 
@@ -369,8 +390,10 @@ class MotorBoard(context: Context) {
                 if (!started) return@post
                 val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                 if (state == BluetoothAdapter.STATE_OFF) {
-                    if (snapshot.ble == "connected") onEvent?.invoke("ble_lost")
-                    lost = true
+                    if (snapshot.ble == "connected" && !lost) {
+                        lost = true
+                        onEvent?.invoke("ble_lost")
+                    }
                     closeGatt()
                     publish("off")
                 } else if (state == BluetoothAdapter.STATE_ON) {

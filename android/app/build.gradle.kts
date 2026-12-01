@@ -32,8 +32,8 @@ android {
         applicationId = "dev.kevintherover.robot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.4.0"
+        versionCode = 2
+        versionName = "0.5.0"
 
         buildConfigField("String", "SUPABASE_URL", quotedLocal("SUPABASE_URL"))
         buildConfigField("String", "SUPABASE_ANON_KEY", quotedLocal("SUPABASE_ANON_KEY"))
@@ -41,7 +41,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A LAN trial can use http://192.168.x.x:3000 for WEB_BASE_URL.
+            manifestPlaceholders["usesCleartext"] = "true"
+        }
         release {
+            // Release builds only talk https.
+            manifestPlaceholders["usesCleartext"] = "false"
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

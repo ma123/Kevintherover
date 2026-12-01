@@ -2,6 +2,7 @@ package dev.kevintherover.robot.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -46,6 +51,7 @@ private val Cream = Color(0xFFF4EFE4)
 private val Ink = Color(0xFF141414)
 private val Mint = Color(0xFF9FE3C9)
 private val Rust = Color(0xFFC8743A)
+private val Sun = Color(0xFFF2C14E)
 private val Grotesk = FontFamily(Font(R.font.space_grotesk, FontWeight.Medium))
 private val Body = FontFamily(Font(R.font.inter))
 
@@ -93,26 +99,55 @@ private fun MessageScreen(title: String, body: String? = null) {
 @Composable
 private fun PairingScreen(state: UiState) {
     Column(
-        modifier = Modifier.fillMaxSize().background(Cream).statusBarsPadding().padding(28.dp),
+        modifier = Modifier.fillMaxSize().background(Mint).statusBarsPadding().padding(28.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Hi. I'm an old phone.", color = Ink, fontFamily = Grotesk, fontSize = 32.sp, textAlign = TextAlign.Center)
+        Canvas(modifier = Modifier.size(140.dp, 90.dp)) {
+            val w = size.width
+            val eyeW = w * 0.11f
+            val eyeH = eyeW * 1.65f
+            val radius = CornerRadius(eyeW / 2f, eyeW / 2f)
+            drawRoundRect(Ink, topLeft = Offset(w * 0.3f - eyeW / 2f, 0f), size = Size(eyeW, eyeH), cornerRadius = radius)
+            drawRoundRect(Ink, topLeft = Offset(w * 0.7f - eyeW / 2f, 0f), size = Size(eyeW, eyeH), cornerRadius = radius)
+            val path = Path().apply {
+                moveTo(w * 0.25f, size.height * 0.62f)
+                quadraticTo(w * 0.5f, size.height * 1.0f, w * 0.75f, size.height * 0.62f)
+            }
+            drawPath(path, Ink, style = Stroke(width = w * 0.05f, cap = StrokeCap.Round))
+        }
         Text(
-            "Type this into mission control.",
+            "Hi. I'm an old phone.",
+            color = Ink,
+            fontFamily = Grotesk,
+            fontSize = 30.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 20.dp),
+        )
+        Text(
+            "Type this into mission control, under Add robot.",
             color = Ink,
             fontFamily = Body,
             fontSize = 16.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 12.dp, bottom = 28.dp),
+            modifier = Modifier.padding(top = 10.dp, bottom = 24.dp),
         )
-        Text(
-            state.code ?: "······",
-            color = FieldGreen,
-            fontFamily = Grotesk,
-            fontSize = 56.sp,
-            letterSpacing = 6.sp,
-        )
+        Column(
+            modifier = Modifier
+                .border(3.dp, Ink)
+                .background(Cream)
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("PAIR CODE", color = Ink, fontFamily = Body, fontSize = 12.sp, letterSpacing = 2.sp)
+            Text(
+                state.code ?: "······",
+                color = Ink,
+                fontFamily = Grotesk,
+                fontSize = 52.sp,
+                letterSpacing = 8.sp,
+            )
+        }
         Text(
             "It lasts 15 minutes. I'll make a new one when it expires.",
             color = Ink,
@@ -122,7 +157,18 @@ private fun PairingScreen(state: UiState) {
             modifier = Modifier.padding(top = 20.dp),
         )
         state.message?.let { note ->
-            Text(note, color = Rust, fontFamily = Body, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
+            Text(
+                note,
+                color = Ink,
+                fontFamily = Body,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .padding(top = 16.dp)
+                    .border(2.dp, Ink)
+                    .background(Sun)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }
@@ -148,6 +194,7 @@ private fun AsleepScreen(onWake: () -> Unit) {
 @Composable
 private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
     var blink by remember { mutableStateOf(false) }
+    var mouthOpen by remember { mutableStateOf(0.6f) }
     androidx.compose.runtime.LaunchedEffect(state.expression) {
         while (true) {
             delay((2_000L..6_000L).random())
@@ -158,6 +205,14 @@ private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
             }
         }
     }
+    androidx.compose.runtime.LaunchedEffect(state.expression) {
+        // The mouth moves while the operator's voice plays.
+        while (state.expression == Expression.Talking) {
+            mouthOpen = (35..100).random() / 100f
+            delay(110)
+        }
+        mouthOpen = 0.6f
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -165,53 +220,123 @@ private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
             .clickable(onClick = onToggle),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val width = size.minDimension * 0.62f
-            val height = width * 1.35f
-            val left = (size.width - width) / 2f
-            val top = (size.height - height) / 2f - 24f
-            val phone = androidx.compose.ui.geometry.Rect(left, top, left + width, top + height)
-            drawRoundRect(Color.Black, topLeft = Offset(phone.left, phone.top), size = Size(phone.width, phone.height), cornerRadius = CornerRadius(36f, 36f))
-            drawCircle(Rust, radius = 14f, center = Offset(phone.center.x, phone.top - 28f))
-            drawLine(Color.Black, Offset(phone.center.x, phone.top - 14f), Offset(phone.center.x, phone.top + 8f), strokeWidth = 6f)
-            val screen = androidx.compose.ui.geometry.Rect(phone.left + 18f, phone.top + 28f, phone.right - 18f, phone.bottom - 28f)
-            drawRoundRect(Mint, topLeft = Offset(screen.left, screen.top), size = Size(screen.width, screen.height), cornerRadius = CornerRadius(18f, 18f))
-            val eyeW = screen.width * 0.18f
-            val eyeH = if (blink || state.expression == Expression.Sleeping) eyeW * 0.12f else eyeW * if (state.expression == Expression.Scared) 1.15f else 0.72f
-            val eyeY = screen.top + screen.height * 0.38f
-            drawRoundRect(Ink, topLeft = Offset(screen.left + screen.width * 0.22f, eyeY), size = Size(eyeW, eyeH), cornerRadius = CornerRadius(12f, 12f))
-            drawRoundRect(Ink, topLeft = Offset(screen.right - screen.width * 0.22f - eyeW, eyeY), size = Size(eyeW, eyeH), cornerRadius = CornerRadius(12f, 12f))
-            val mouthY = screen.top + screen.height * 0.68f
-            when (state.expression) {
-                Expression.Talking, Expression.Scared -> drawOval(Ink, topLeft = Offset(screen.center.x - eyeW, mouthY), size = Size(eyeW * 2f, if (state.expression == Expression.Scared) eyeW else eyeW * 1.3f))
-                else -> {
-                    val path = Path().apply {
-                        moveTo(screen.center.x - eyeW, mouthY)
-                        quadraticTo(screen.center.x, mouthY + eyeW * 0.9f, screen.center.x + eyeW, mouthY)
-                    }
-                    drawPath(path, Ink, style = Stroke(width = 8f))
-                }
-            }
-            drawRoundRect(Rust, topLeft = Offset(phone.left - 8f, phone.bottom - 18f), size = Size(phone.width + 16f, 36f), cornerRadius = CornerRadius(12f, 12f))
-            drawCircle(Color.Black, 22f, Offset(phone.left + 8f, phone.bottom + 8f))
-            drawCircle(Color.Black, 22f, Offset(phone.right - 8f, phone.bottom + 8f))
+            drawFace(state.expression, blink, mouthOpen)
         }
         Column(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(16.dp)
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (state.statusShown) {
                 Row(
-                    modifier = Modifier.background(Cream).padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .border(2.dp, Ink)
+                        .background(Cream)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(state.ble, color = Ink, fontFamily = Body, fontSize = 12.sp)
-                    Text(state.net, color = Ink, fontFamily = Body, fontSize = 12.sp)
-                    Text(state.operator, color = Ink, fontFamily = Body, fontSize = 12.sp)
+                    StatusChip(state.ble, ok = state.ble == "Board connected")
+                    StatusChip(state.net, ok = state.net != "No network")
+                    StatusChip(state.operator, ok = state.operator == "Operator here")
                 }
             }
             state.message?.let { note ->
-                Text(note, color = Rust, fontFamily = Body, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                Text(
+                    note,
+                    color = Ink,
+                    fontFamily = Body,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .border(2.dp, Ink)
+                        .background(Sun)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, ok: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(if (ok) FieldGreen else Rust, CircleShape),
+        )
+        Text(label, color = Ink, fontFamily = Body, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/**
+ * The whole screen is Kevin's face, in the same look as the website: two small rounded
+ * eyes and a wide smile in ink on mint. Sizes follow the screen so the face reads from
+ * across a field, on any phone, in portrait or landscape.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFace(
+    expression: Expression,
+    blink: Boolean,
+    mouthOpen: Float,
+) {
+    val unit = minOf(size.width, size.height * 0.8f)
+    val cx = size.width / 2f
+    val cy = size.height * 0.44f
+    val eyeW = unit * 0.13f
+    val eyeGap = unit * 0.2f
+    val eyeTop = cy - unit * 0.16f
+    val stroke = unit * 0.045f
+    val eyeH = when {
+        expression == Expression.Sleeping -> eyeW * 0.22f
+        blink -> eyeW * 0.16f
+        expression == Expression.Scared -> eyeW * 2.1f
+        else -> eyeW * 1.65f
+    }
+    val eyeWidth = if (expression == Expression.Scared) eyeW * 1.15f else eyeW
+    val eyeY = if (expression == Expression.Scared) eyeTop - eyeW * 0.25f else eyeTop + (eyeW * 1.65f - eyeH) / 2f
+    val radius = CornerRadius(eyeWidth / 2f, eyeWidth / 2f)
+    drawRoundRect(Ink, topLeft = Offset(cx - eyeGap - eyeWidth / 2f, eyeY), size = Size(eyeWidth, eyeH), cornerRadius = radius)
+    drawRoundRect(Ink, topLeft = Offset(cx + eyeGap - eyeWidth / 2f, eyeY), size = Size(eyeWidth, eyeH), cornerRadius = radius)
+
+    val mouthY = cy + unit * 0.12f
+    val mouthHalf = unit * 0.22f
+    when (expression) {
+        Expression.Talking -> {
+            val h = unit * 0.16f * mouthOpen
+            drawOval(Ink, topLeft = Offset(cx - mouthHalf * 0.55f, mouthY - h / 2f), size = Size(mouthHalf * 1.1f, h.coerceAtLeast(stroke)))
+        }
+        Expression.Scared -> {
+            val r = unit * 0.07f
+            drawOval(Ink, topLeft = Offset(cx - r, mouthY - r * 0.6f), size = Size(r * 2f, r * 2.2f))
+        }
+        Expression.Sleeping -> {
+            val path = Path().apply {
+                moveTo(cx - mouthHalf * 0.45f, mouthY)
+                quadraticTo(cx, mouthY + unit * 0.035f, cx + mouthHalf * 0.45f, mouthY)
+            }
+            drawPath(path, Ink, style = Stroke(width = stroke, cap = StrokeCap.Round))
+            // A small "z" above the right eye while nobody is driving.
+            val z = unit * 0.05f
+            val zx = cx + eyeGap + eyeW
+            val zy = eyeTop - unit * 0.12f
+            val zPath = Path().apply {
+                moveTo(zx, zy)
+                lineTo(zx + z, zy)
+                lineTo(zx, zy + z)
+                lineTo(zx + z, zy + z)
+            }
+            drawPath(zPath, Ink, style = Stroke(width = stroke * 0.5f, cap = StrokeCap.Round))
+        }
+        Expression.Happy -> {
+            val path = Path().apply {
+                moveTo(cx - mouthHalf, mouthY)
+                quadraticTo(cx, mouthY + unit * 0.17f, cx + mouthHalf, mouthY)
+            }
+            drawPath(path, Ink, style = Stroke(width = stroke, cap = StrokeCap.Round))
         }
     }
 }

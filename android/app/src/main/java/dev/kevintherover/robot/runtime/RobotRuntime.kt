@@ -69,16 +69,19 @@ class RobotRuntime(private val app: Application) {
     private var safetyJob: Job? = null
     private var telemetryJob: Job? = null
     private var talkJob: Job? = null
+    private var messageJob: Job? = null
     private var signal: SignalLink? = null
     private var call: RobotCall? = null
     private var board: MotorBoard? = null
     private var sensors: PhoneSensors? = null
-    private var missionId: String? = null
-    private var userStopped = prefs.getBoolean(STOPPED, false)
-    private var linkLive = false
-    private var talking = false
-    private var scaredUntil = 0L
-    private var boardLost = false
+    @Volatile private var missionId: String? = null
+    // Touched from the call, BLE, sensor, and coroutine threads.
+    @Volatile private var userStopped = prefs.getBoolean(STOPPED, false)
+    @Volatile private var linkLive = false
+    @Volatile private var talking = false
+    @Volatile private var scaredUntil = 0L
+    @Volatile private var boardLost = false
+    @Volatile private var fallen = false
     private var lowBatterySent = false
     private var left = 0
     private var right = 0
@@ -114,6 +117,21 @@ class RobotRuntime(private val app: Application) {
         }
     }
 
+    /** Called when the face comes to the foreground: retries a service the system refused earlier. */
+    fun ensureForeground() {
+        if (missionId != null && !userStopped) startService()
+    }
+
+    private fun startService() {
+        try {
+            ContextCompat.startForegroundService(app, Intent(app, RobotService::class.java))
+        } catch (error: Exception) {
+            // Android 12+ refuses a foreground service started from the background.
+            // The call still works while the face is on screen; ensureForeground() retries.
+            Log.e(TAG, "foreground service refused", error)
+        }
+    }
+
     fun toggleStatus() {
         _ui.update { it.copy(statusShown = !it.statusShown) }
     }
@@ -134,7 +152,15 @@ class RobotRuntime(private val app: Application) {
                         }
                         if (missionId != row.robotId) {
                             stopMission(stopService = false)
-                            startMission(supabase, row.robotId)
+                            try {
+                                startMission(supabase, row.robotId)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                // Leave missionId empty so the next poll tries again.
+                                stopMission(stopService = false)
+                                throw error
+                            }
                         }
                     } else {
                         if (missionId != null) stopMission(stopService = true)
@@ -152,15 +178,17 @@ class RobotRuntime(private val app: Application) {
                 throw error
             } catch (error: Exception) {
                 Log.e(TAG, "register failed", error)
-                _ui.update { it.copy(message = "I couldn't reach home. I'll try again.") }
+                showMessage("I couldn't reach home. I'll try again.")
             }
-            delay(5_000)
+            // While pairing, check often so the face appears soon after the claim.
+            // Once paired, the poll only notices a rename or a removal.
+            delay(if (missionId != null) PAIRED_POLL_MS else PAIRING_POLL_MS)
         }
     }
 
     private suspend fun startMission(supabase: SupabaseClient, robotId: String) {
         missionId = robotId
-        ContextCompat.startForegroundService(app, Intent(app, RobotService::class.java))
+        startService()
         val startedBoard = MotorBoard(app)
         val startedSensors = PhoneSensors(app)
         withContext(Dispatchers.Main) {
@@ -188,7 +216,7 @@ class RobotRuntime(private val app: Application) {
             },
             onError = { text ->
                 Log.e(TAG, text)
-                _ui.update { it.copy(message = text) }
+                showMessage(text)
             },
         )
         call = startedCall
@@ -199,9 +227,7 @@ class RobotRuntime(private val app: Application) {
             dispatcher = signalDispatcher,
             onSignal = { message -> startedCall.onSignal(message) },
             onStatus = { status ->
-                if (status == "error") {
-                    _ui.update { it.copy(message = "The signal channel dropped. I'll keep trying.") }
-                }
+                if (status == "error") showMessage("The signal channel dropped. I'll keep trying.")
             },
         )
         signal = link
@@ -261,6 +287,7 @@ class RobotRuntime(private val app: Application) {
             val sample = sensors?.snapshot()
             val boardSample = board?.snapshot
             val phone = sample?.phone
+            fallen = sample?.motion?.flipped == true
             if (phone != null && phone.battery in 1..14 && !phone.charging && !lowBatterySent) {
                 lowBatterySent = true
                 onRobotEvent("low_battery")
@@ -326,11 +353,21 @@ class RobotRuntime(private val app: Application) {
     }
 
     private fun onRobotEvent(kind: String) {
-        if (kind == "bump") scaredUntil = SystemClock.elapsedRealtime() + 2_000
+        if (kind == "bump" || kind == "flipped") scaredUntil = SystemClock.elapsedRealtime() + 2_000
         if (kind == "ble_lost") boardLost = true
         if (kind == "ble_ok") boardLost = false
         call?.sendEvent(kind)
         refreshFace()
+    }
+
+    /** A note under the face that clears itself, so an old error does not stay forever. */
+    private fun showMessage(text: String) {
+        messageJob?.cancel()
+        _ui.update { it.copy(message = text) }
+        messageJob = scope.launch {
+            delay(MESSAGE_MS)
+            _ui.update { state -> if (state.message == text) state.copy(message = null) else state }
+        }
     }
 
     private fun refreshFace() {
@@ -338,7 +375,7 @@ class RobotRuntime(private val app: Application) {
     }
 
     private fun expression(): Expression {
-        val scared = boardLost || SystemClock.elapsedRealtime() < scaredUntil
+        val scared = boardLost || fallen || SystemClock.elapsedRealtime() < scaredUntil
         if (scared && missionId != null) return Expression.Scared
         if (talking && linkLive) return Expression.Talking
         if (linkLive) return Expression.Happy
@@ -362,5 +399,8 @@ class RobotRuntime(private val app: Application) {
         const val TAG = "Kevin"
         const val PREFS = "kevin-robot"
         const val STOPPED = "stopped"
+        const val PAIRING_POLL_MS = 5_000L
+        const val PAIRED_POLL_MS = 30_000L
+        const val MESSAGE_MS = 10_000L
     }
 }

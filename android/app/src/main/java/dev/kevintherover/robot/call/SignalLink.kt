@@ -11,13 +11,18 @@ import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcast.BroadcastPayload
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
+import dev.kevintherover.robot.drive.nextBackoffMs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -41,19 +46,34 @@ class SignalLink(
     private var joined = false
     private val outbox = ArrayDeque<JsonObject>()
 
+    /**
+     * Joins the channel, and keeps trying with 1, 2, 4, 8, then 15 s waits when a join fails,
+     * for example on a dead LTE patch at start-up. Once joined, supabase-kt rejoins on its own.
+     */
     fun start() {
-        val link = supabase.channel(robotChannelTopic(robotId)) {
-            isPrivate = true
-            broadcast { receiveOwnBroadcasts = false }
-            presence { key = "robot:${UUID.randomUUID()}" }
-        }
-        channel = link
         scope.launch {
-            try {
-                join(link)
-            } catch (error: Exception) {
-                Log.e(TAG, "signal join failed", error)
-                onStatus("error")
+            var attempt = 0
+            while (isActive) {
+                val link = supabase.channel(robotChannelTopic(robotId)) {
+                    isPrivate = true
+                    broadcast { receiveOwnBroadcasts = false }
+                    presence { key = "robot:${UUID.randomUUID()}" }
+                }
+                channel = link
+                try {
+                    join(link) { attempt = 0 }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.e(TAG, "signal join failed", error)
+                    onStatus("error")
+                }
+                joined = false
+                channel = null
+                runCatching { supabase.realtime.removeChannel(link) }
+                    .onFailure { Log.e(TAG, "signal cleanup failed", it) }
+                delay(nextBackoffMs(attempt))
+                attempt += 1
             }
         }
     }
@@ -64,6 +84,8 @@ class SignalLink(
             val link = channel
             if (!joined || link == null) {
                 outbox.addLast(payload)
+                // Old candidates are useless after a long outage; keep the newest few.
+                while (outbox.size > OUTBOX_LIMIT) outbox.removeFirst()
                 return@launch
             }
             deliver(link, payload)
@@ -82,7 +104,7 @@ class SignalLink(
         }
     }
 
-    private suspend fun join(link: RealtimeChannel) {
+    private suspend fun join(link: RealtimeChannel, onJoined: () -> Unit) {
         // One thread so the presence collector registers before subscribe.
         // supabase-kt only enables presence when a collector exists at join time.
         coroutineScope {
@@ -95,8 +117,12 @@ class SignalLink(
                 }
             }
             yield()
-            link.subscribe(blockUntilSubscribed = true)
+            withTimeoutOrNull(JOIN_TIMEOUT_MS) {
+                link.subscribe(blockUntilSubscribed = true)
+                true
+            } ?: error("join timed out")
             joined = true
+            onJoined()
             link.track(
                 buildJsonObject {
                     put("role", "robot")
@@ -121,5 +147,7 @@ class SignalLink(
 
     private companion object {
         const val TAG = "Kevin"
+        const val OUTBOX_LIMIT = 64
+        const val JOIN_TIMEOUT_MS = 20_000L
     }
 }
