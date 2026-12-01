@@ -8,6 +8,21 @@ const fieldClass =
 const buttonClass =
   "inline-flex w-full items-center justify-center border-2 border-ink bg-sun px-4 py-3 font-display text-base font-semibold text-ink hover:bg-ink hover:text-cream disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-sun disabled:hover:text-ink";
 
+/** Tells the server about the attempt (it posts to Discord). Fire and forget: never blocks sign-in. */
+function reportAttempt(method: "email" | "google", email?: string) {
+  try {
+    void fetch("/api/login-attempt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ method, email }),
+      // Google sign-in leaves the page right away; keepalive lets the request finish.
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // An alert is never worth a failed sign-in.
+  }
+}
+
 export function LoginForm({ notice }: { notice: string | null }) {
   const [message, setMessage] = useState<string | null>(notice);
   const [pending, setPending] = useState<"email" | "google" | null>(null);
@@ -17,6 +32,7 @@ export function LoginForm({ notice }: { notice: string | null }) {
     const email = String(new FormData(event.currentTarget).get("email") ?? "").trim();
     setPending("email");
     setMessage(null);
+    reportAttempt("email", email);
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOtp({
@@ -45,6 +61,7 @@ export function LoginForm({ notice }: { notice: string | null }) {
   async function signInWithGoogle() {
     setPending("google");
     setMessage(null);
+    reportAttempt("google");
     try {
       const supabase = createClient();
       const { data, error } = await supabase.auth.signInWithOAuth({

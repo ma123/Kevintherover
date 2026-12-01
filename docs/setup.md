@@ -152,6 +152,7 @@ If the dashboard shows a publishable key (`sb_publishable_...`) instead of the l
 | `BREVO_API_KEY` | no | Brevo → SMTP & API → API keys. A key with contact access is enough. |
 | `BREVO_LIST_ID` | no | Contacts → Lists. The number in the list URL. |
 | `BREVO_DOI_TEMPLATE_ID` | no | Marketing → Templates. The number of the double opt-in template. |
+| `DISCORD_WEBHOOK_URL` | no | Discord → Server settings → Integrations → Webhooks → Copy URL. Gets an alert for every magic-link and Google sign-in attempt, success, and failure. |
 
 The anon key is public by design. Row-level security is what limits it. The service role key can read and write past those policies, including the waitlist. If it leaks, rotate it in the dashboard. The Brevo key can add people to the newsletter. It stays on the server. If it leaks, delete it in Brevo and make a new one.
 
