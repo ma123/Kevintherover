@@ -75,6 +75,8 @@ class RobotCall(
     private val onCommand: (OperatorCommand) -> Unit,
     private val onLink: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
+    /** Short, human step of the call for the status line under the face. */
+    private val onStage: (String) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -125,7 +127,11 @@ class RobotCall(
 
     fun onSignal(message: SignalMessage) {
         when (message) {
-            is OfferSignal -> accept(message.session, message.sdp)
+            is OfferSignal -> {
+                Log.i(TAG, "offer received ${message.session}")
+                onStage("Call: offer received")
+                accept(message.session, message.sdp)
+            }
             is CandidateSignal -> {
                 if (message.from != "operator") return
                 val init = IceCandidate(message.sdpMid ?: "", message.sdpMLineIndex ?: 0, message.candidate)
@@ -151,6 +157,7 @@ class RobotCall(
                     acceptLocked(ticket, sessionId, sdp)
                 } catch (error: Exception) {
                     Log.e(TAG, "answer failed", error)
+                    onStage("Call: answer failed")
                     onError("I couldn't answer the call.")
                     if (ticket == generation.get()) {
                         releasePeer()
@@ -221,8 +228,12 @@ class RobotCall(
         session = sessionId
         candidates.reset()
         ensureFactory()
+        onStage("Call: fetching a path")
         val ice = loadIce()
         if (ticket != generation.get()) return
+        val relay = ice.any { server -> server.urls.any { it.startsWith("turn") } }
+        Log.i(TAG, "ice servers ${ice.size}, relay=$relay")
+        onStage(if (relay) "Call: answering (relay ready)" else "Call: answering (no relay)")
 
         val connection = factory?.createPeerConnection(
             PeerConnection.RTCConfiguration(ice).apply {
@@ -250,12 +261,21 @@ class RobotCall(
         connection.setLocal(answer)
         if (ticket != generation.get()) return
         onSignal(AnswerSignal(sessionId, answer.description))
+        Log.i(TAG, "answer sent $sessionId")
+        onStage("Call: answer sent")
     }
 
     private fun observer(sessionId: String) = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             if (session != sessionId) return
+            Log.i(TAG, "ice $state")
+            when (state) {
+                PeerConnection.IceConnectionState.CHECKING -> onStage("Call: finding a route")
+                PeerConnection.IceConnectionState.FAILED -> onStage("Call: no route to the operator")
+                PeerConnection.IceConnectionState.DISCONNECTED -> onStage("Call: route lost")
+                else -> Unit
+            }
             if (state == PeerConnection.IceConnectionState.FAILED) {
                 onCommand(dev.kevintherover.robot.protocol.StopCommand)
                 onLink(false)

@@ -12,6 +12,9 @@ import { CandidateBuffer } from "@/lib/rtc/candidates";
 import type { SignalingPort } from "@/lib/rtc/port";
 import { emptySnapshot, type ConnectionSnapshot } from "@/lib/rtc/snapshot";
 
+/** How long the browser waits for the phone's answer before it tries the call again. */
+const ANSWER_TIMEOUT_MS = 15_000;
+
 type Listener = (snapshot: ConnectionSnapshot) => void;
 
 /**
@@ -35,6 +38,7 @@ export class RobotConnection {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private answerTimer: ReturnType<typeof setTimeout> | null = null;
   private failCount = 0;
   private announced = false;
   private desired: QualityLevel = "thumb";
@@ -61,6 +65,7 @@ export class RobotConnection {
       onRobotPresence: (online) => this.onPresence(online),
       onStatus: (status) => {
         if (status === "joined") {
+          this.trace("joined the signal channel");
           this.joined = true;
           this.flushOutbox();
           if (this.online) void this.openPeer();
@@ -127,6 +132,7 @@ export class RobotConnection {
   }
 
   private onPresence(online: boolean): void {
+    if (online !== this.online) this.trace(online ? "robot is in the channel" : "robot left the channel");
     this.online = online;
     this.publish({ online });
     if (!online) {
@@ -185,8 +191,12 @@ export class RobotConnection {
         this.remote.addTrack(event.track);
         this.publish({ stream: this.remote });
       };
+      pc.oniceconnectionstatechange = () => {
+        if (token === this.token) this.trace(`ice ${pc.iceConnectionState}`);
+      };
       pc.onconnectionstatechange = () => {
         if (token !== this.token) return;
+        this.trace(`call ${pc.connectionState}`);
         if (pc.connectionState === "connected") this.markLive();
         if (pc.connectionState === "failed") this.failPeer("The call dropped. Reconnecting.");
         if (pc.connectionState === "disconnected") {
@@ -202,6 +212,16 @@ export class RobotConnection {
       if (token !== this.token) return;
       await pc.setLocalDescription(offer);
       this.sendSignal({ type: "offer", session, sdp: offer.sdp ?? "" });
+      this.trace("offer sent, waiting for the answer", {
+        session,
+        iceServers: iceServers.map((server) => server.urls),
+      });
+      // Without an answer the call would sit in "connecting" forever. Try again instead.
+      this.answerTimer = setTimeout(() => {
+        if (token !== this.token || this.pc?.remoteDescription) return;
+        this.trace("no answer from the robot");
+        this.failPeer("Kevin didn't answer the call. Trying again.");
+      }, ANSWER_TIMEOUT_MS);
     } catch (error) {
       if (token !== this.token) return;
       this.onError("I couldn't start the call.", error);
@@ -235,6 +255,7 @@ export class RobotConnection {
     if (this.closed || message.session !== this.session || !this.pc) return;
     try {
       if (message.type === "answer") {
+        this.trace("answer received");
         await this.pc.setRemoteDescription({ type: "answer", sdp: message.sdp });
         for (const candidate of this.candidates.flush()) {
           await this.pc.addIceCandidate(candidate);
@@ -301,6 +322,8 @@ export class RobotConnection {
     this.stopPing();
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer);
     this.disconnectTimer = null;
+    if (this.answerTimer) clearTimeout(this.answerTimer);
+    this.answerTimer = null;
     this.announced = false;
     if (sendBye && this.session) this.sendSignal({ type: "bye", session: this.session });
     this.session = null;
@@ -352,6 +375,13 @@ export class RobotConnection {
   private clearReconnect(): void {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
+  }
+
+  /** Step-by-step call log in the browser console, prefixed so it is easy to filter. */
+  private trace(step: string, detail?: unknown): void {
+    const id = this.snapshot.robotId.slice(0, 8);
+    if (detail === undefined) console.info(`[kevin ${id}] ${step}`);
+    else console.info(`[kevin ${id}] ${step}`, detail);
   }
 
   private publish(patch: Partial<ConnectionSnapshot>): void {
