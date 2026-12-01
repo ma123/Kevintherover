@@ -14,6 +14,8 @@ import { emptySnapshot, type ConnectionSnapshot } from "@/lib/rtc/snapshot";
 
 /** How long the browser waits for the phone's answer before it tries the call again. */
 const ANSWER_TIMEOUT_MS = 15_000;
+/** A robot busy with another window is asked again this often, in case that window left. */
+const BUSY_RETRY_MS = 15_000;
 
 type Listener = (snapshot: ConnectionSnapshot) => void;
 
@@ -49,6 +51,7 @@ export class RobotConnection {
   private micTrack: MediaStreamTrack | null = null;
   private ptt = false;
   private pendingPing: number | null = null;
+  private takeover = false;
 
   constructor(
     robotId: string,
@@ -124,6 +127,15 @@ export class RobotConnection {
   setPtt(on: boolean): void {
     this.ptt = on;
     if (this.micTrack) this.micTrack.enabled = on;
+  }
+
+  /** Calls the robot even if another window is driving it; that window gets bumped. */
+  takeOver(): void {
+    if (this.closed || !this.online || !this.joined) return;
+    this.trace("taking over from another window");
+    this.clearReconnect();
+    this.takeover = true;
+    void this.openPeer();
   }
 
   close(): void {
@@ -229,7 +241,11 @@ export class RobotConnection {
       const offer = await pc.createOffer();
       if (token !== this.token) return;
       await pc.setLocalDescription(offer);
-      this.sendSignal({ type: "offer", session, sdp: offer.sdp ?? "" });
+      this.sendSignal(
+        this.takeover
+          ? { type: "offer", session, sdp: offer.sdp ?? "", takeover: true }
+          : { type: "offer", session, sdp: offer.sdp ?? "" },
+      );
       this.trace("offer sent, waiting for the answer", {
         session,
         iceServers: iceServers.map((server) => server.urls),
@@ -257,6 +273,7 @@ export class RobotConnection {
   }
 
   private markLive(): void {
+    this.takeover = false;
     if (this.snapshot.link !== "live") {
       this.failCount = 0;
       this.publish({ link: "live", error: null });
@@ -290,6 +307,10 @@ export class RobotConnection {
         if (ready) await this.pc.addIceCandidate(ready);
         return;
       }
+      if (message.type === "bye" && message.reason) {
+        this.markBusy(message.reason);
+        return;
+      }
       if (message.type === "bye") this.failPeer("The robot left the call. Reconnecting.");
     } catch (error) {
       this.onError("The call got confused.", error);
@@ -317,6 +338,26 @@ export class RobotConnection {
     if (message.ts === this.pendingPing) {
       this.publish({ pingMs: Math.max(0, Date.now() - message.ts) });
     }
+  }
+
+  /** Another window drives this robot. Don't fight it: wait, ask again later, or take over. */
+  private markBusy(reason: "busy" | "replaced"): void {
+    this.trace(reason === "busy" ? "robot is busy with another window" : "another window took over");
+    this.teardownPeer(false);
+    this.takeover = false;
+    this.failCount = 0;
+    this.publish({
+      link: "busy",
+      error:
+        reason === "busy"
+          ? "Kevin is being driven from another window."
+          : "Another window took over Kevin.",
+    });
+    const token = this.token;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.token === token && this.online && !this.closed) void this.openPeer();
+    }, BUSY_RETRY_MS);
   }
 
   private failPeer(message: string): void {

@@ -1,6 +1,7 @@
 import type { EventMessage, TelemetryMessage } from "@/lib/protocol";
 
-export type LinkState = "offline" | "connecting" | "live" | "reconnecting";
+/** busy: the robot is driven from another window (or another operator). */
+export type LinkState = "offline" | "connecting" | "live" | "reconnecting" | "busy";
 
 export type ConnectionSnapshot = {
   robotId: string;

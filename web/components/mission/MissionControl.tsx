@@ -48,6 +48,7 @@ const linkLabel: Record<LinkState, string> = {
   connecting: "Connecting",
   live: "Live",
   reconnecting: "Reconnecting",
+  busy: "Busy elsewhere",
 };
 
 function dotClass(link: LinkState): string {
@@ -243,6 +244,7 @@ export function MissionControl({
   useDriveInput({
     limitPct,
     stick,
+    target: selectedId,
     onDrive(value) {
       fleet.drive(value);
       setWheels((current) => (current.l === value.l && current.r === value.r ? current : value));
@@ -481,6 +483,20 @@ export function MissionControl({
             <div className="relative aspect-video bg-ink">
               {selectedSnap?.stream ? (
                 <RobotVideo stream={selectedSnap.stream} muted={!hear} className="h-full w-full object-cover" />
+              ) : selected && selectedSnap?.link === "busy" ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center text-cream">
+                  <p>
+                    {selectedSnap.error ?? `${selected.name} is being driven from another window.`} I&apos;ll
+                    check again every 15 seconds.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => fleet.takeOver(selected.id)}
+                    className="min-h-11 border-2 border-cream bg-sun px-4 font-display font-semibold text-ink hover:bg-cream"
+                  >
+                    Take over here
+                  </button>
+                </div>
               ) : (
                 <p className="absolute inset-0 flex items-center justify-center px-8 text-center text-cream">
                   {selected

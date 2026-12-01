@@ -35,10 +35,20 @@ export class FleetManager {
   }
 
   select(id: string | null): void {
+    const previous = this.selected;
+    // The robot leaving the stage stops now, not when its 500 ms watchdog runs out.
+    if (previous && previous !== id) this.connections.get(previous)?.stop();
     this.selected = id;
     for (const [robotId, connection] of this.connections) {
       const chosen = robotId === id;
       connection.setDesiredQuality(chosen ? "full" : "thumb");
+      if (!chosen) {
+        // The operator's mic is one shared track: only the robot on stage may carry it,
+        // or talking to one robot plays on every robot picked before. And the robots
+        // off stage stop listening.
+        void connection.attachMic(null);
+        connection.setRobotMic(false);
+      }
       connection.setPtt(chosen && this.ptt);
       if (chosen) {
         connection.setRobotMic(false);
@@ -57,6 +67,10 @@ export class FleetManager {
   stopSelected(): void {
     if (!this.selected) return;
     this.connections.get(this.selected)?.stop();
+  }
+
+  takeOver(id: string): void {
+    this.connections.get(id)?.takeOver();
   }
 
   stopAll(): void {
