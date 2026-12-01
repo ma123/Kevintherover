@@ -16,7 +16,8 @@ export type ConnectionSnapshot = {
 export function emptySnapshot(robotId: string): ConnectionSnapshot {
   return {
     robotId,
-    link: "connecting",
+    // Until presence shows the phone, nothing is connecting yet: the robot is asleep.
+    link: "offline",
     online: false,
     telemetry: null,
     event: null,

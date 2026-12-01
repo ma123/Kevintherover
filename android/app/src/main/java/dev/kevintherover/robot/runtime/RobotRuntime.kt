@@ -82,6 +82,8 @@ class RobotRuntime(private val app: Application) {
     @Volatile private var scaredUntil = 0L
     @Volatile private var boardLost = false
     @Volatile private var fallen = false
+    // Where the call is when no operator is connected yet; shown on the status line.
+    @Volatile private var callStage: String? = null
     private var lowBatterySent = false
     private var left = 0
     private var right = 0
@@ -218,6 +220,10 @@ class RobotRuntime(private val app: Application) {
                 Log.e(TAG, text)
                 showMessage(text)
             },
+            onStage = { stage ->
+                callStage = stage
+                if (!linkLive) _ui.update { it.copy(operator = stage) }
+            },
         )
         call = startedCall
         val link = SignalLink(
@@ -227,7 +233,14 @@ class RobotRuntime(private val app: Application) {
             dispatcher = signalDispatcher,
             onSignal = { message -> startedCall.onSignal(message) },
             onStatus = { status ->
-                if (status == "error") showMessage("The signal channel dropped. I'll keep trying.")
+                when (status) {
+                    "error" -> {
+                        callStage = "Signal: reconnecting"
+                        showMessage("The signal channel dropped. I'll keep trying.")
+                    }
+                    "joined" -> callStage = "Signal: joined, waiting for an operator"
+                    "unreadable" -> showMessage("I got a call signal I couldn't read.")
+                }
             },
         )
         signal = link
@@ -253,6 +266,7 @@ class RobotRuntime(private val app: Application) {
         activeCall?.close()
         linkLive = false
         talking = false
+        callStage = null
         synchronized(driveLock) { lastDriveAt = 0L }
         withContext(Dispatchers.Main) {
             board?.send(STOP_LINE)
@@ -317,7 +331,7 @@ class RobotRuntime(private val app: Application) {
                 it.copy(
                     ble = bleLabel(boardSample?.ble ?: "off"),
                     net = netLabel(sample?.net?.type ?: "NONE"),
-                    operator = if (linkLive) "Operator here" else "Waiting for an operator",
+                    operator = if (linkLive) "Operator here" else callStage ?: "Waiting for an operator",
                     expression = expression(),
                 )
             }

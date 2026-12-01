@@ -111,8 +111,18 @@ class SignalLink(
             launch { link.presenceChangeFlow().collect { } }
             launch {
                 link.broadcastFlow(SIGNAL_EVENT).collect { broadcast ->
-                    val payload = (broadcast.payload as? BroadcastPayload.Json)?.value ?: return@collect
-                    val message = parseSignal(payload) ?: return@collect
+                    val payload = (broadcast.payload as? BroadcastPayload.Json)?.value
+                    if (payload == null) {
+                        Log.w(TAG, "signal with a non-JSON payload: ${broadcast.payload}")
+                        onStatus("unreadable")
+                        return@collect
+                    }
+                    val message = parseSignal(payload)
+                    if (message == null) {
+                        Log.w(TAG, "signal I could not parse: $payload")
+                        onStatus("unreadable")
+                        return@collect
+                    }
                     onSignal(message)
                 }
             }
@@ -122,6 +132,7 @@ class SignalLink(
                 true
             } ?: error("join timed out")
             joined = true
+            Log.i(TAG, "joined ${robotChannelTopic(robotId)}")
             onJoined()
             link.track(
                 buildJsonObject {
