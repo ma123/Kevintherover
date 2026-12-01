@@ -9,6 +9,7 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeProtocolVersion
 import io.ktor.client.engine.okhttp.OkHttp
 
 data class AppSecrets(
@@ -40,7 +41,12 @@ fun createRobotClient(context: Context, secrets: AppSecrets): SupabaseClient {
             alwaysAutoRefresh = true
         }
         install(Postgrest)
-        install(Realtime)
+        install(Realtime) {
+            // Protocol 2.0.0 (the supabase-kt default) sends broadcasts as binary frames.
+            // Those never reached the browser, so the operator never got the answer or the
+            // phone's ICE candidates. 1.0.0 sends plain JSON, the same as supabase-js.
+            vsn = RealtimeProtocolVersion.V1
+        }
     }
 }
 

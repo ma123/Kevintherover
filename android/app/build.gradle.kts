@@ -32,8 +32,8 @@ android {
         applicationId = "dev.kevintherover.robot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.5.0"
+        versionCode = 3
+        versionName = "0.5.1"
 
         buildConfigField("String", "SUPABASE_URL", quotedLocal("SUPABASE_URL"))
         buildConfigField("String", "SUPABASE_ANON_KEY", quotedLocal("SUPABASE_ANON_KEY"))
