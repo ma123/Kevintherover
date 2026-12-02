@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.kevintherover.robot.R
-import dev.kevintherover.robot.runtime.Expression
 import dev.kevintherover.robot.runtime.RobotRuntime
 import dev.kevintherover.robot.runtime.Screen
 import dev.kevintherover.robot.runtime.UiState
@@ -60,6 +59,8 @@ private val Ink = Color(0xFF141414)
 private val Mint = Color(0xFF9FE3C9)
 private val Rust = Color(0xFFC8743A)
 private val Sun = Color(0xFFF2C14E)
+/** Kevin's cheeks: a warm coral, kept soft so the face stays mint and ink. */
+private val Blush = Color(0xFFF0997B)
 private val Grotesk = FontFamily(Font(R.font.space_grotesk, FontWeight.Medium))
 private val Body = FontFamily(Font(R.font.inter))
 
@@ -147,6 +148,13 @@ private fun PairingScreen(state: UiState) {
             val radius = CornerRadius(eyeW / 2f, eyeW / 2f)
             drawRoundRect(Ink, topLeft = Offset(w * 0.3f - eyeW / 2f, 0f), size = Size(eyeW, eyeH), cornerRadius = radius)
             drawRoundRect(Ink, topLeft = Offset(w * 0.7f - eyeW / 2f, 0f), size = Size(eyeW, eyeH), cornerRadius = radius)
+            // The same shine and cheeks as the full face, so he is recognisable from the start.
+            for (x in listOf(w * 0.3f, w * 0.7f)) {
+                drawCircle(Cream, radius = eyeW * 0.2f, center = Offset(x + eyeW * 0.14f, eyeW * 0.42f))
+            }
+            for (x in listOf(w * 0.12f, w * 0.88f)) {
+                drawOval(Blush.copy(alpha = 0.45f), topLeft = Offset(x - eyeW * 0.8f, size.height * 0.5f), size = Size(eyeW * 1.6f, eyeW * 0.9f))
+            }
             val path = Path().apply {
                 moveTo(w * 0.25f, size.height * 0.62f)
                 quadraticTo(w * 0.5f, size.height * 1.0f, w * 0.75f, size.height * 0.62f)
@@ -276,35 +284,21 @@ private fun AsleepScreen(onWake: () -> Unit) {
 
 @Composable
 private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
-    var blink by remember { mutableStateOf(false) }
-    var mouthOpen by remember { mutableStateOf(0.6f) }
-    LaunchedEffect(state.expression) {
-        while (true) {
-            delay((2_000L..6_000L).random())
-            if (state.expression == Expression.Happy || state.expression == Expression.Talking) {
-                blink = true
-                delay(140)
-                blink = false
-            }
-        }
-    }
-    androidx.compose.runtime.LaunchedEffect(state.expression) {
-        // The mouth moves while the operator's voice plays.
-        while (state.expression == Expression.Talking) {
-            mouthOpen = (35..100).random() / 100f
-            delay(110)
-        }
-        mouthOpen = 0.6f
-    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Mint)
             .clickable(onClick = onToggle),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawFace(state.expression, blink, mouthOpen)
-        }
+        KevinFace(
+            expression = state.expression,
+            look = state.look,
+            ink = Ink,
+            mint = Mint,
+            shine = Cream,
+            blush = Blush,
+            modifier = Modifier.fillMaxSize(),
+        )
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -353,73 +347,5 @@ private fun StatusChip(label: String, ok: Boolean) {
                 .background(if (ok) FieldGreen else Rust, CircleShape),
         )
         Text(label, color = Ink, fontFamily = Body, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
-    }
-}
-
-/**
- * The whole screen is Kevin's face, in the same look as the website: two small rounded
- * eyes and a wide smile in ink on mint. Sizes follow the screen so the face reads from
- * across a field, on any phone, in portrait or landscape.
- */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFace(
-    expression: Expression,
-    blink: Boolean,
-    mouthOpen: Float,
-) {
-    val unit = minOf(size.width, size.height * 0.8f)
-    val cx = size.width / 2f
-    val cy = size.height * 0.44f
-    val eyeW = unit * 0.13f
-    val eyeGap = unit * 0.2f
-    val eyeTop = cy - unit * 0.16f
-    val stroke = unit * 0.045f
-    val eyeH = when {
-        expression == Expression.Sleeping -> eyeW * 0.22f
-        blink -> eyeW * 0.16f
-        expression == Expression.Scared -> eyeW * 2.1f
-        else -> eyeW * 1.65f
-    }
-    val eyeWidth = if (expression == Expression.Scared) eyeW * 1.15f else eyeW
-    val eyeY = if (expression == Expression.Scared) eyeTop - eyeW * 0.25f else eyeTop + (eyeW * 1.65f - eyeH) / 2f
-    val radius = CornerRadius(eyeWidth / 2f, eyeWidth / 2f)
-    drawRoundRect(Ink, topLeft = Offset(cx - eyeGap - eyeWidth / 2f, eyeY), size = Size(eyeWidth, eyeH), cornerRadius = radius)
-    drawRoundRect(Ink, topLeft = Offset(cx + eyeGap - eyeWidth / 2f, eyeY), size = Size(eyeWidth, eyeH), cornerRadius = radius)
-
-    val mouthY = cy + unit * 0.12f
-    val mouthHalf = unit * 0.22f
-    when (expression) {
-        Expression.Talking -> {
-            val h = unit * 0.16f * mouthOpen
-            drawOval(Ink, topLeft = Offset(cx - mouthHalf * 0.55f, mouthY - h / 2f), size = Size(mouthHalf * 1.1f, h.coerceAtLeast(stroke)))
-        }
-        Expression.Scared -> {
-            val r = unit * 0.07f
-            drawOval(Ink, topLeft = Offset(cx - r, mouthY - r * 0.6f), size = Size(r * 2f, r * 2.2f))
-        }
-        Expression.Sleeping -> {
-            val path = Path().apply {
-                moveTo(cx - mouthHalf * 0.45f, mouthY)
-                quadraticTo(cx, mouthY + unit * 0.035f, cx + mouthHalf * 0.45f, mouthY)
-            }
-            drawPath(path, Ink, style = Stroke(width = stroke, cap = StrokeCap.Round))
-            // A small "z" above the right eye while nobody is driving.
-            val z = unit * 0.05f
-            val zx = cx + eyeGap + eyeW
-            val zy = eyeTop - unit * 0.12f
-            val zPath = Path().apply {
-                moveTo(zx, zy)
-                lineTo(zx + z, zy)
-                lineTo(zx, zy + z)
-                lineTo(zx + z, zy + z)
-            }
-            drawPath(zPath, Ink, style = Stroke(width = stroke * 0.5f, cap = StrokeCap.Round))
-        }
-        Expression.Happy -> {
-            val path = Path().apply {
-                moveTo(cx - mouthHalf, mouthY)
-                quadraticTo(cx, mouthY + unit * 0.17f, cx + mouthHalf, mouthY)
-            }
-            drawPath(path, Ink, style = Stroke(width = stroke, cap = StrokeCap.Round))
-        }
     }
 }

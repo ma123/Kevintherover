@@ -12,7 +12,9 @@ import dev.kevintherover.robot.call.SignalLink
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
 import dev.kevintherover.robot.net.registerDevice
+import dev.kevintherover.robot.protocol.DRIVE_WATCHDOG_MS
 import dev.kevintherover.robot.protocol.DriveCommand
+import dev.kevintherover.robot.protocol.MicCommand
 import dev.kevintherover.robot.protocol.OperatorCommand
 import dev.kevintherover.robot.protocol.POWER_AWAKE
 import dev.kevintherover.robot.protocol.POWER_STANDBY
@@ -48,11 +50,11 @@ import java.util.concurrent.Executors
  * the screen is dark, and the channel stays open so mission control can wake it.
  */
 enum class Screen { Setup, Working, Pairing, Face, Standby, Asleep }
-enum class Expression { Sleeping, Happy, Talking, Scared }
-
 data class UiState(
     val screen: Screen = Screen.Working,
     val expression: Expression = Expression.Sleeping,
+    /** Where the eyes look while turning: -1 left, 0 ahead, 1 right. */
+    val look: Float = 0f,
     val statusShown: Boolean = true,
     val ble: String = "Looking for the board",
     val net: String = "No network",
@@ -92,6 +94,12 @@ class RobotRuntime(private val app: Application) {
     @Volatile private var talking = false
     @Volatile private var scaredUntil = 0L
     @Volatile private var boardLost = false
+    // Face inputs beyond the safety ones: a greeting, "Hear" on, a tired phone, a call
+    // being set up.
+    @Volatile private var helloUntil = 0L
+    @Volatile private var listening = false
+    @Volatile private var tired = false
+    @Volatile private var callingUntil = 0L
     @Volatile private var fallen = false
     // Where the call is when no operator is connected yet; shown on the status line.
     @Volatile private var callStage: String? = null
@@ -308,7 +316,10 @@ class RobotRuntime(private val app: Application) {
             sendSignal = { message -> signal?.send(message) },
             onCommand = { command -> onCommand(command) },
             onLink = { live ->
+                val arrived = live && !linkLive
                 linkLive = live
+                if (arrived) helloUntil = SystemClock.elapsedRealtime() + HELLO_MS
+                if (!live) listening = false
                 if (live) lastOperatorAt = SystemClock.elapsedRealtime()
                 if (!live) {
                     synchronized(driveLock) { lastDriveAt = 0L }
@@ -322,6 +333,8 @@ class RobotRuntime(private val app: Application) {
             },
             onStage = { stage ->
                 callStage = stage
+                val failed = listOf("no route", "failed", "lost").any { it in stage }
+                callingUntil = if (failed) 0L else SystemClock.elapsedRealtime() + CALLING_MS
                 if (!linkLive) _ui.update { it.copy(operator = stage) }
             },
         )
@@ -355,6 +368,9 @@ class RobotRuntime(private val app: Application) {
         activeCall?.close()
         linkLive = false
         talking = false
+        listening = false
+        helloUntil = 0L
+        callingUntil = 0L
         synchronized(driveLock) { lastDriveAt = 0L }
         withContext(Dispatchers.Main) {
             board?.send(STOP_LINE)
@@ -386,6 +402,9 @@ class RobotRuntime(private val app: Application) {
             val boardSample = board?.snapshot
             val phone = sample?.phone
             fallen = sample?.motion?.flipped == true
+            tired = phone != null && (
+                (phone.battery in 1..14 && !phone.charging) || phone.thermal == "severe" || phone.thermal == "critical"
+            )
             if (phone != null && phone.battery in 1..14 && !phone.charging && !lowBatterySent) {
                 lowBatterySent = true
                 onRobotEvent("low_battery")
@@ -435,10 +454,9 @@ class RobotRuntime(private val app: Application) {
         while (scope.isActive) {
             val level = if (linkLive) call?.audioLevel() ?: 0.0 else 0.0
             val nowTalking = level > 0.02
-            if (nowTalking != talking) {
-                talking = nowTalking
-                refreshFace()
-            }
+            talking = nowTalking
+            // Five times a second: fast enough for the eyes to follow the steering.
+            refreshFace()
             delay(200)
         }
     }
@@ -454,6 +472,7 @@ class RobotRuntime(private val app: Application) {
                 synchronized(driveLock) { lastDriveAt = 0L }
                 board?.send(STOP_LINE)
             }
+            is MicCommand -> listening = command.on
             else -> Unit
         }
     }
@@ -477,15 +496,35 @@ class RobotRuntime(private val app: Application) {
     }
 
     private fun refreshFace() {
-        _ui.update { it.copy(expression = expression()) }
+        val look = currentDrive()?.let { (l, r) -> turnLook(l, r) } ?: 0f
+        _ui.update { it.copy(expression = expression(), look = look) }
+    }
+
+    /** The wheels of a drive that is still fresh, or null when he stands. */
+    private fun currentDrive(): Pair<Int, Int>? = synchronized(driveLock) {
+        val now = SystemClock.elapsedRealtime()
+        if (!linkLive || lastDriveAt == 0L || now - lastDriveAt > DRIVE_WATCHDOG_MS) null else left to right
     }
 
     private fun expression(): Expression {
-        val scared = boardLost || fallen || SystemClock.elapsedRealtime() < scaredUntil
-        if (scared && missionId != null) return Expression.Scared
-        if (talking && linkLive) return Expression.Talking
-        if (linkLive) return Expression.Happy
-        return Expression.Sleeping
+        val now = SystemClock.elapsedRealtime()
+        val paired = missionId != null
+        val drive = currentDrive()
+        return chooseExpression(
+            FaceInputs(
+                linkLive = linkLive,
+                talking = talking,
+                fallen = paired && fallen,
+                bumped = paired && now < scaredUntil,
+                boardLost = paired && boardLost,
+                greeting = now < helloUntil,
+                speed = drive?.let { (l, r) -> driveSpeed(l, r) } ?: 0,
+                listening = listening,
+                tired = tired,
+                calling = now < callingUntil,
+                idleMs = now - lastOperatorAt,
+            ),
+        )
     }
 
     private fun bleLabel(ble: String): String = when (ble) {
@@ -507,6 +546,8 @@ class RobotRuntime(private val app: Application) {
         const val STOPPED = "stopped"
         const val STANDBY = "standby"
         const val AUTO_STANDBY_MS = 10 * 60_000L
+        const val HELLO_MS = 1_600L
+        const val CALLING_MS = 20_000L
         const val PAIRING_POLL_MS = 5_000L
         const val PAIRED_POLL_MS = 30_000L
         const val MESSAGE_MS = 10_000L
