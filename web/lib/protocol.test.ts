@@ -3,8 +3,10 @@ import { describe, it } from "node:test";
 import {
   clampDrive,
   parseOperatorCommand,
+  parsePowerCommand,
   parseRobotMessage,
   parseSignal,
+  readRobotPresence,
   robotChannelTopic,
 } from "./protocol.ts";
 
@@ -110,5 +112,40 @@ describe("parseRobotMessage", () => {
 describe("robotChannelTopic", () => {
   it("prefixes the id", () => {
     assert.equal(robotChannelTopic(SESSION), `robot:${SESSION}`);
+  });
+});
+
+describe("power", () => {
+  it("parses power commands and rejects anything else", () => {
+    assert.deepEqual(parsePowerCommand({ type: "wake" }), { type: "wake" });
+    assert.deepEqual(parsePowerCommand({ type: "standby" }), { type: "standby" });
+    assert.deepEqual(parsePowerCommand({ type: "off" }), { type: "off" });
+    assert.equal(parsePowerCommand({ type: "reboot" }), null);
+    assert.equal(parsePowerCommand("wake"), null);
+  });
+
+  it("reads robot presence with and without power", () => {
+    assert.deepEqual(readRobotPresence({}), { online: false, standby: false });
+    assert.deepEqual(readRobotPresence({ "operator:1": [{ role: "operator" }] }), {
+      online: false,
+      standby: false,
+    });
+    // An older app sends no power: it is awake.
+    assert.deepEqual(readRobotPresence({ "robot:1": [{ role: "robot", appVersion: "1" }] }), {
+      online: true,
+      standby: false,
+    });
+    assert.deepEqual(
+      readRobotPresence({ "robot:1": [{ role: "robot", appVersion: "1", power: "standby" }] }),
+      { online: true, standby: true },
+    );
+    // A stale standby entry next to an awake one: awake wins.
+    assert.deepEqual(
+      readRobotPresence({
+        "robot:1": [{ role: "robot", power: "standby" }],
+        "robot:2": [{ role: "robot", power: "awake" }],
+      }),
+      { online: true, standby: false },
+    );
   });
 });

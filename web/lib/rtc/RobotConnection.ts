@@ -5,7 +5,9 @@ import {
   parseRobotMessage,
   type CameraFacing,
   type OperatorCommand,
+  type PowerCommand,
   type QualityLevel,
+  type RobotPresence,
   type SignalMessage,
 } from "@/lib/protocol";
 import { CandidateBuffer } from "@/lib/rtc/candidates";
@@ -67,7 +69,7 @@ export class RobotConnection {
       onSignal: (message) => {
         void this.onSignal(message);
       },
-      onRobotPresence: (online) => this.onPresence(online),
+      onRobotPresence: (presence) => this.onPresence(presence),
       onStatus: (status) => {
         if (status === "joined") {
           this.trace("joined the signal channel");
@@ -129,6 +131,13 @@ export class RobotConnection {
     if (this.micTrack) this.micTrack.enabled = on;
   }
 
+  /** Wake, standby, or off. Goes over the channel, so it reaches a robot with no call. */
+  power(command: PowerCommand): void {
+    if (this.closed) return;
+    this.trace(`power ${command.type}`);
+    this.signaling.sendPower(command);
+  }
+
   /** Calls the robot even if another window is driving it; that window gets bumped. */
   takeOver(): void {
     if (this.closed || !this.online || !this.joined) return;
@@ -145,10 +154,12 @@ export class RobotConnection {
     this.publish({ link: "offline", online: false, stream: null, pip: null });
   }
 
-  private onPresence(online: boolean): void {
-    if (online !== this.online) this.trace(online ? "robot is in the channel" : "robot left the channel");
+  private onPresence(presence: RobotPresence): void {
+    // A robot on standby is in the channel but takes no call: treat it as not callable.
+    const online = presence.online && !presence.standby;
+    if (online !== this.online) this.trace(online ? "robot is awake in the channel" : "robot is not callable");
     this.online = online;
-    this.publish({ online });
+    this.publish({ online, standby: presence.online && presence.standby });
     if (!online) {
       this.failCount = 0;
       this.clearReconnect();

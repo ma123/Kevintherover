@@ -1,8 +1,8 @@
-import type { SignalMessage } from "@/lib/protocol";
+import type { PowerCommand, RobotPresence, SignalMessage } from "@/lib/protocol";
 
 export type SignalingHandlers = {
   onSignal: (message: SignalMessage) => void;
-  onRobotPresence: (online: boolean) => void;
+  onRobotPresence: (presence: RobotPresence) => void;
   onStatus: (status: "joined" | "error" | "closed") => void;
 };
 
@@ -10,5 +10,7 @@ export type SignalingHandlers = {
 export type SignalingPort = {
   start(handlers: SignalingHandlers): void;
   send(message: SignalMessage): void;
+  /** Operator to phone: wake, standby, or off. Works without a call, so it reaches a phone on standby. */
+  sendPower(command: PowerCommand): void;
   close(): void;
 };

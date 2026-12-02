@@ -2,21 +2,14 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database";
 import {
   parseSignal,
+  POWER_EVENT,
+  readRobotPresence,
   robotChannelTopic,
   SIGNAL_EVENT,
+  type PowerCommand,
   type PresenceTrack,
 } from "@/lib/protocol";
 import type { SignalingHandlers, SignalingPort } from "@/lib/rtc/port";
-
-function robotPresent(state: unknown): boolean {
-  if (!state || typeof state !== "object") return false;
-  return Object.values(state as Record<string, unknown>).some((metas) => {
-    if (!Array.isArray(metas)) return false;
-    return metas.some((meta) => {
-      return Boolean(meta) && typeof meta === "object" && "role" in meta && meta.role === "robot";
-    });
-  });
-}
 
 function unwrap(value: unknown): unknown {
   if (value && typeof value === "object" && "payload" in value) {
@@ -64,7 +57,7 @@ export function openRobotChannel(
       if (parsed) handlers?.onSignal(parsed);
     });
     current.on("presence", { event: "sync" }, () => {
-      handlers?.onRobotPresence(robotPresent(current.presenceState()));
+      handlers?.onRobotPresence(readRobotPresence(current.presenceState()));
     });
     current.subscribe((status, error) => {
       if (status === "SUBSCRIBED") {
@@ -81,6 +74,18 @@ export function openRobotChannel(
     });
   }
 
+  function broadcast(event: string, payload: unknown): void {
+    if (!channel) return;
+    void channel
+      .send({ type: "broadcast", event, payload })
+      .then((result) => {
+        if (result !== "ok") console.error(`${event} send failed`, result);
+      })
+      .catch((error: unknown) => {
+        console.error(`${event} send failed`, error);
+      });
+  }
+
   return {
     start(next) {
       handlers = next;
@@ -88,15 +93,10 @@ export function openRobotChannel(
       void join();
     },
     send(message) {
-      if (!channel) return;
-      void channel
-        .send({ type: "broadcast", event: SIGNAL_EVENT, payload: message })
-        .then((result) => {
-          if (result !== "ok") console.error("signal send failed", result);
-        })
-        .catch((error: unknown) => {
-          console.error("signal send failed", error);
-        });
+      broadcast(SIGNAL_EVENT, message);
+    },
+    sendPower(command: PowerCommand) {
+      broadcast(POWER_EVENT, command);
     },
     close() {
       closed = true;

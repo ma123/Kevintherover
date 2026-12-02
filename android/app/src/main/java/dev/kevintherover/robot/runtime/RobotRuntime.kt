@@ -14,6 +14,8 @@ import dev.kevintherover.robot.drive.boardLine
 import dev.kevintherover.robot.net.registerDevice
 import dev.kevintherover.robot.protocol.DriveCommand
 import dev.kevintherover.robot.protocol.OperatorCommand
+import dev.kevintherover.robot.protocol.POWER_AWAKE
+import dev.kevintherover.robot.protocol.POWER_STANDBY
 import dev.kevintherover.robot.protocol.StopCommand
 import dev.kevintherover.robot.protocol.TelemetryMessage
 import dev.kevintherover.robot.service.RobotService
@@ -40,7 +42,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
-enum class Screen { Setup, Working, Pairing, Face, Asleep }
+/**
+ * Asleep: off. The channel is closed, so only a tap on the phone wakes it.
+ * Standby: the mission ended. Camera, microphone, sensors, and the board are off,
+ * the screen is dark, and the channel stays open so mission control can wake it.
+ */
+enum class Screen { Setup, Working, Pairing, Face, Standby, Asleep }
 enum class Expression { Sleeping, Happy, Talking, Scared }
 
 data class UiState(
@@ -77,6 +84,10 @@ class RobotRuntime(private val app: Application) {
     @Volatile private var missionId: String? = null
     // Touched from the call, BLE, sensor, and coroutine threads.
     @Volatile private var userStopped = prefs.getBoolean(STOPPED, false)
+    // Survives a restart, so a phone left on standby does not come back with the camera on.
+    @Volatile private var inStandby = prefs.getBoolean(STANDBY, false)
+    // Last time an operator's call was live, for the automatic standby.
+    @Volatile private var lastOperatorAt = 0L
     @Volatile private var linkLive = false
     @Volatile private var talking = false
     @Volatile private var scaredUntil = 0L
@@ -106,16 +117,69 @@ class RobotRuntime(private val app: Application) {
 
     fun wakeFromTap() {
         userStopped = false
+        setStandby(false)
         prefs.edit().putBoolean(STOPPED, false).apply()
         wake()
     }
 
+    /** Off. Closes the channel too, so mission control cannot wake it; a tap on the phone can. */
     fun sleep() {
         userStopped = true
+        setStandby(false)
         prefs.edit().putBoolean(STOPPED, true).apply()
         scope.launch {
             mission.withLock { stopMission(stopService = true) }
             _ui.update { it.copy(screen = Screen.Asleep, expression = Expression.Sleeping, message = null) }
+        }
+    }
+
+    /** End the mission but stay reachable: from mission control, the notification, or idle time. */
+    fun standby() {
+        scope.launch {
+            mission.withLock {
+                if (missionId == null || inStandby || userStopped) return@withLock
+                setStandby(true)
+                // Tell mission control first, so it hangs up instead of calling again.
+                signal?.setPower(POWER_STANDBY)
+                stopActive()
+                _ui.update {
+                    it.copy(screen = Screen.Standby, expression = Expression.Sleeping, operator = "On standby", message = null)
+                }
+                RobotService.refresh(app, standby = true)
+                Log.i(TAG, "standby")
+            }
+        }
+    }
+
+    /** Standby to awake: from mission control, the notification, or a tap. */
+    fun resume() {
+        scope.launch {
+            mission.withLock {
+                if (!inStandby || userStopped) return@withLock
+                setStandby(false)
+                val supabase = client
+                if (missionId != null && supabase != null) {
+                    // The call must exist before presence says awake, or the first offer is lost.
+                    startActive(supabase)
+                    signal?.setPower(POWER_AWAKE)
+                }
+                _ui.update { it.copy(screen = Screen.Face, expression = expression(), message = null) }
+                RobotService.refresh(app, standby = false)
+                Log.i(TAG, "awake")
+            }
+        }
+    }
+
+    private fun setStandby(value: Boolean) {
+        inStandby = value
+        prefs.edit().putBoolean(STANDBY, value).apply()
+    }
+
+    private fun onPower(type: String) {
+        when (type) {
+            "wake" -> resume()
+            "standby" -> standby()
+            "off" -> sleep()
         }
     }
 
@@ -150,7 +214,11 @@ class RobotRuntime(private val app: Application) {
                     if (userStopped) return@withLock
                     if (row.paired) {
                         _ui.update { state ->
-                            state.copy(screen = Screen.Face, code = null, expression = expression())
+                            state.copy(
+                                screen = if (inStandby) Screen.Standby else Screen.Face,
+                                code = null,
+                                expression = expression(),
+                            )
                         }
                         if (missionId != row.robotId) {
                             stopMission(stopService = false)
@@ -166,6 +234,8 @@ class RobotRuntime(private val app: Application) {
                         }
                     } else {
                         if (missionId != null) stopMission(stopService = true)
+                        // Removed from the account: a new owner starts awake.
+                        setStandby(false)
                         _ui.update {
                             it.copy(
                                 screen = Screen.Pairing,
@@ -191,6 +261,35 @@ class RobotRuntime(private val app: Application) {
     private suspend fun startMission(supabase: SupabaseClient, robotId: String) {
         missionId = robotId
         startService()
+        val link = SignalLink(
+            supabase = supabase,
+            robotId = robotId,
+            appVersion = BuildConfig.VERSION_NAME,
+            dispatcher = signalDispatcher,
+            // On standby there is no call; mission control does not offer then anyway.
+            onSignal = { message -> call?.onSignal(message) },
+            onStatus = { status ->
+                when (status) {
+                    "error" -> {
+                        callStage = "Signal: reconnecting"
+                        showMessage("The signal channel dropped. I'll keep trying.")
+                    }
+                    "joined" -> callStage = if (inStandby) "On standby" else "Signal: joined, waiting for an operator"
+                    "unreadable" -> showMessage("I got a call signal I couldn't read.")
+                }
+            },
+            power = if (inStandby) POWER_STANDBY else POWER_AWAKE,
+            onPower = { type -> onPower(type) },
+        )
+        signal = link
+        if (!inStandby) startActive(supabase)
+        link.start()
+        RobotService.refresh(app, inStandby)
+        refreshFace()
+    }
+
+    /** Board, sensors, camera call, and their loops: everything standby turns off. */
+    private suspend fun startActive(supabase: SupabaseClient) {
         val startedBoard = MotorBoard(app)
         val startedSensors = PhoneSensors(app)
         withContext(Dispatchers.Main) {
@@ -201,7 +300,7 @@ class RobotRuntime(private val app: Application) {
         }
         board = startedBoard
         sensors = startedSensors
-        val startedCall = RobotCall(
+        call = RobotCall(
             context = app,
             dispatcher = callDispatcher,
             webBaseUrl = secrets.webBaseUrl,
@@ -210,6 +309,7 @@ class RobotRuntime(private val app: Application) {
             onCommand = { command -> onCommand(command) },
             onLink = { live ->
                 linkLive = live
+                if (live) lastOperatorAt = SystemClock.elapsedRealtime()
                 if (!live) {
                     synchronized(driveLock) { lastDriveAt = 0L }
                     board?.send(STOP_LINE)
@@ -225,48 +325,36 @@ class RobotRuntime(private val app: Application) {
                 if (!linkLive) _ui.update { it.copy(operator = stage) }
             },
         )
-        call = startedCall
-        val link = SignalLink(
-            supabase = supabase,
-            robotId = robotId,
-            appVersion = BuildConfig.VERSION_NAME,
-            dispatcher = signalDispatcher,
-            onSignal = { message -> startedCall.onSignal(message) },
-            onStatus = { status ->
-                when (status) {
-                    "error" -> {
-                        callStage = "Signal: reconnecting"
-                        showMessage("The signal channel dropped. I'll keep trying.")
-                    }
-                    "joined" -> callStage = "Signal: joined, waiting for an operator"
-                    "unreadable" -> showMessage("I got a call signal I couldn't read.")
-                }
-            },
-        )
-        signal = link
-        link.start()
+        lastOperatorAt = SystemClock.elapsedRealtime()
         safetyJob = scope.launch { safetyLoop() }
         telemetryJob = scope.launch { telemetryLoop() }
         talkJob = scope.launch { talkLoop() }
-        refreshFace()
     }
 
     private suspend fun stopMission(stopService: Boolean) {
+        stopActive()
+        val link = signal
+        signal = null
+        link?.close()
+        callStage = null
+        missionId = null
+        if (stopService) {
+            app.stopService(Intent(app, RobotService::class.java))
+        }
+    }
+
+    private suspend fun stopActive() {
         safetyJob?.cancel()
         telemetryJob?.cancel()
         talkJob?.cancel()
         safetyJob = null
         telemetryJob = null
         talkJob = null
-        val link = signal
         val activeCall = call
-        signal = null
         call = null
-        link?.close()
         activeCall?.close()
         linkLive = false
         talking = false
-        callStage = null
         synchronized(driveLock) { lastDriveAt = 0L }
         withContext(Dispatchers.Main) {
             board?.send(STOP_LINE)
@@ -275,10 +363,6 @@ class RobotRuntime(private val app: Application) {
         }
         board = null
         sensors = null
-        missionId = null
-        if (stopService) {
-            app.stopService(Intent(app, RobotService::class.java))
-        }
     }
 
     private suspend fun safetyLoop() {
@@ -327,6 +411,14 @@ class RobotRuntime(private val app: Application) {
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
+            val now = SystemClock.elapsedRealtime()
+            if (linkLive) {
+                lastOperatorAt = now
+            } else if (now - lastOperatorAt > AUTO_STANDBY_MS) {
+                // Nobody has watched for a while: end the mission, stay reachable.
+                lastOperatorAt = now
+                standby()
+            }
             _ui.update {
                 it.copy(
                     ble = bleLabel(boardSample?.ble ?: "off"),
@@ -413,6 +505,8 @@ class RobotRuntime(private val app: Application) {
         const val TAG = "Kevin"
         const val PREFS = "kevin-robot"
         const val STOPPED = "stopped"
+        const val STANDBY = "standby"
+        const val AUTO_STANDBY_MS = 10 * 60_000L
         const val PAIRING_POLL_MS = 5_000L
         const val PAIRED_POLL_MS = 30_000L
         const val MESSAGE_MS = 10_000L
