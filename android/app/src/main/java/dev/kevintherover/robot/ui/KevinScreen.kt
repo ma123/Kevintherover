@@ -1,5 +1,13 @@
 package dev.kevintherover.robot.ui
 
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,14 +66,43 @@ private val Body = FontFamily(Font(R.font.inter))
 @Composable
 fun KevinScreen(runtime: RobotRuntime) {
     val state by runtime.ui.collectAsStateWithLifecycle()
+    ScreenPower(state.screen)
     when (state.screen) {
         Screen.Setup -> SetupScreen()
         Screen.Working -> MessageScreen("One moment.", state.message)
         Screen.Pairing -> PairingScreen(state)
         Screen.Asleep -> AsleepScreen(onWake = runtime::wakeFromTap)
         Screen.Face -> FaceScreen(state, onToggle = runtime::toggleStatus)
+        Screen.Standby -> StandbyScreen(onWake = runtime::resume, onOff = runtime::sleep)
     }
 }
+
+/**
+ * Standby: the screen stays on, so Android does not put the network to sleep and
+ * mission control can still wake Kevin, but at the lowest brightness on a black page.
+ * Off: the screen may sleep like any phone's; someone has to be there to wake it anyway.
+ */
+@Composable
+private fun ScreenPower(screen: Screen) {
+    val window = (LocalContext.current as? Activity)?.window ?: return
+    DisposableEffect(screen) {
+        val attributes = window.attributes
+        attributes.screenBrightness = if (screen == Screen.Standby) {
+            STANDBY_BRIGHTNESS
+        } else {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = attributes
+        if (screen == Screen.Asleep) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { }
+    }
+}
+
+private const val STANDBY_BRIGHTNESS = 0.01f
 
 @Composable
 private fun SetupScreen() {
@@ -174,6 +211,52 @@ private fun PairingScreen(state: UiState) {
 }
 
 @Composable
+private fun StandbyScreen(onWake: () -> Unit, onOff: () -> Unit) {
+    // The text drifts once a minute so a dark screen left for days does not burn it in.
+    var shift by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            shift = (-40..40).random()
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxSize().background(Color.Black).padding(28.dp).offset(y = shift.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Standby", color = Cream.copy(alpha = 0.45f), fontFamily = Grotesk, fontSize = 28.sp)
+        Text(
+            "Camera and microphone are off. Mission control can wake me.",
+            color = Cream.copy(alpha = 0.35f),
+            fontFamily = Body,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Button(
+            onClick = onWake,
+            modifier = Modifier.padding(top = 28.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E1E1E), contentColor = Cream),
+        ) {
+            Text("Wake me", fontFamily = Grotesk, fontSize = 16.sp)
+        }
+        // A long press, so a bump in the field cannot turn Kevin off for good.
+        Text(
+            "Hold to turn off",
+            color = Cream.copy(alpha = 0.35f),
+            fontFamily = Body,
+            fontSize = 14.sp,
+            modifier = Modifier
+                .padding(top = 20.dp)
+                .border(1.dp, Cream.copy(alpha = 0.2f))
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { onOff() }) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
 private fun AsleepScreen(onWake: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().background(Mint).padding(28.dp),
@@ -195,7 +278,7 @@ private fun AsleepScreen(onWake: () -> Unit) {
 private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
     var blink by remember { mutableStateOf(false) }
     var mouthOpen by remember { mutableStateOf(0.6f) }
-    androidx.compose.runtime.LaunchedEffect(state.expression) {
+    LaunchedEffect(state.expression) {
         while (true) {
             delay((2_000L..6_000L).random())
             if (state.expression == Expression.Happy || state.expression == Expression.Talking) {

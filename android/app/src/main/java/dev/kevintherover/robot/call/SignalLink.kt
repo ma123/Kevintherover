@@ -1,8 +1,10 @@
 package dev.kevintherover.robot.call
 
 import android.util.Log
+import dev.kevintherover.robot.protocol.POWER_EVENT
 import dev.kevintherover.robot.protocol.SIGNAL_EVENT
 import dev.kevintherover.robot.protocol.SignalMessage
+import dev.kevintherover.robot.protocol.parsePower
 import dev.kevintherover.robot.protocol.parseSignal
 import dev.kevintherover.robot.protocol.robotChannelTopic
 import dev.kevintherover.robot.protocol.signalJson
@@ -40,7 +42,12 @@ class SignalLink(
     private val dispatcher: CoroutineDispatcher,
     private val onSignal: (SignalMessage) -> Unit,
     private val onStatus: (String) -> Unit,
+    /** "awake" or "standby", published in presence so mission control knows whether to call. */
+    power: String,
+    /** "wake", "standby", or "off" from mission control. */
+    private val onPower: (String) -> Unit,
 ) {
+    @Volatile private var power = power
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var channel: RealtimeChannel? = null
     private var joined = false
@@ -92,6 +99,27 @@ class SignalLink(
         }
     }
 
+    /** Re-tracks presence with the new power state. A rejoin tracks the latest one too. */
+    fun setPower(next: String) {
+        power = next
+        scope.launch {
+            val link = channel
+            if (!joined || link == null) return@launch
+            try {
+                link.track(presence())
+            } catch (error: Exception) {
+                Log.e(TAG, "presence update failed", error)
+                onStatus("error")
+            }
+        }
+    }
+
+    private fun presence() = buildJsonObject {
+        put("role", "robot")
+        put("appVersion", appVersion)
+        put("power", power)
+    }
+
     suspend fun close() {
         val link = channel
         channel = null
@@ -109,6 +137,17 @@ class SignalLink(
         // supabase-kt only enables presence when a collector exists at join time.
         coroutineScope {
             launch { link.presenceChangeFlow().collect { } }
+            launch {
+                link.broadcastFlow(POWER_EVENT).collect { broadcast ->
+                    val payload = (broadcast.payload as? BroadcastPayload.Json)?.value
+                    val type = parsePower(payload)
+                    if (type == null) {
+                        Log.w(TAG, "power message I could not read: ${broadcast.payload}")
+                        return@collect
+                    }
+                    onPower(type)
+                }
+            }
             launch {
                 link.broadcastFlow(SIGNAL_EVENT).collect { broadcast ->
                     val payload = (broadcast.payload as? BroadcastPayload.Json)?.value
@@ -134,12 +173,7 @@ class SignalLink(
             joined = true
             Log.i(TAG, "joined ${robotChannelTopic(robotId)}")
             onJoined()
-            link.track(
-                buildJsonObject {
-                    put("role", "robot")
-                    put("appVersion", appVersion)
-                },
-            )
+            link.track(presence())
             val queued = ArrayList(outbox)
             outbox.clear()
             for (payload in queued) deliver(link, payload)

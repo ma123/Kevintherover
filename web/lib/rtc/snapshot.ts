@@ -7,6 +7,8 @@ export type ConnectionSnapshot = {
   robotId: string;
   link: LinkState;
   online: boolean;
+  /** In the channel with the camera off. No call is placed until it is woken. */
+  standby: boolean;
   telemetry: TelemetryMessage | null;
   event: EventMessage | null;
   stream: MediaStream | null;
@@ -22,6 +24,7 @@ export function emptySnapshot(robotId: string): ConnectionSnapshot {
     // Until presence shows the phone, nothing is connecting yet: the robot is asleep.
     link: "offline",
     online: false,
+    standby: false,
     telemetry: null,
     event: null,
     stream: null,

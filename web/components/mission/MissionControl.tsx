@@ -13,8 +13,8 @@ import { useFleet } from "@/hooks/useFleet";
 import type { DriveCommandValue, Stick } from "@/lib/drive";
 import { formatWhen } from "@/lib/format";
 import { metersBetween } from "@/lib/sim-motion";
-import { eventCopy, type CameraFacing } from "@/lib/protocol";
-import type { LinkState } from "@/lib/rtc/snapshot";
+import { eventCopy, type CameraFacing, type PowerCommand } from "@/lib/protocol";
+import type { ConnectionSnapshot, LinkState } from "@/lib/rtc/snapshot";
 import {
   clampSpeedLimit,
   kmh,
@@ -50,6 +50,15 @@ const linkLabel: Record<LinkState, string> = {
   reconnecting: "Reconnecting",
   busy: "Busy elsewhere",
 };
+
+/** The tile and badge text. A robot on standby is in the channel, so it is not "Asleep". */
+function statusLabel(snap: ConnectionSnapshot | undefined): string {
+  if (snap?.standby) return "Standby";
+  return linkLabel[snap?.link ?? "offline"];
+}
+
+/** How long a power button shows "Waking…" and friends before giving up on an answer. */
+const POWER_NOTE_MS = 15_000;
 
 function dotClass(link: LinkState): string {
   if (link === "live") return "bg-mint";
@@ -99,10 +108,13 @@ export function MissionControl({
   const [trails, setTrails] = useState<Record<string, [number, number][]>>({});
   const [stopNote, setStopNote] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [powerNote, setPowerNote] = useState<{ id: string; type: PowerCommand["type"] } | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
 
   const selected = robots.find((robot) => robot.id === selectedId) ?? null;
   const selectedSnap = selectedId ? snapshots.get(selectedId) : undefined;
   const liveCount = robots.filter((robot) => snapshots.get(robot.id)?.link === "live").length;
+  const standbyCount = robots.filter((robot) => snapshots.get(robot.id)?.standby).length;
 
   useEffect(() => {
     setLimitPct(readSpeedLimit());
@@ -157,6 +169,30 @@ export function MissionControl({
     fleet.select(id);
     fleet.setHear(false);
   }
+
+  function sendPower(id: string, type: PowerCommand["type"]) {
+    setConfirmOff(false);
+    setPowerNote({ id, type });
+    fleet.power(id, { type });
+  }
+
+  // The note clears once the robot shows the new state, or after a while if it never does.
+  useEffect(() => {
+    if (!powerNote) return;
+    const snap = snapshots.get(powerNote.id);
+    const done =
+      (powerNote.type === "wake" && snap && !snap.standby && snap.link !== "offline") ||
+      (powerNote.type === "standby" && snap?.standby) ||
+      (powerNote.type === "off" && snap && !snap.standby && snap.link === "offline");
+    if (done) {
+      setPowerNote(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setPowerNote(null), POWER_NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [powerNote, snapshots]);
+
+  useEffect(() => setConfirmOff(false), [selectedId]);
 
   function stopAll() {
     fleet.stopAll();
@@ -300,7 +336,8 @@ export function MissionControl({
           {robots.length > 0 ? (
             <span className="hidden items-center gap-2 text-sm sm:inline-flex">
               <span className={`h-2.5 w-2.5 rounded-full border border-ink ${liveCount ? "bg-mint" : "bg-cream/40"}`} />
-              {liveCount} live · {robots.length - liveCount} asleep
+              {liveCount} live · {standbyCount ? `${standbyCount} standby · ` : ""}
+              {robots.length - liveCount - standbyCount} asleep
             </span>
           ) : null}
           {email ? <span className="hidden text-sm text-cream/80 lg:inline">{email}</span> : null}
@@ -458,7 +495,7 @@ export function MissionControl({
                     <RobotVideo stream={snap.stream} muted className="h-full w-full object-cover" />
                   ) : (
                     <span className="flex h-full items-center justify-center text-[11px] text-cream/70">
-                      {pressed ? "On stage" : linkLabel[link]}
+                      {pressed ? "On stage" : statusLabel(snap)}
                     </span>
                   )}
                 </span>
@@ -469,9 +506,11 @@ export function MissionControl({
                   </span>
                   {/* "Last seen 3 min ago" is computed from the clock, so server and browser can differ by a minute. */}
                   <span className="block truncate text-xs" suppressHydrationWarning>
-                    {link === "offline"
-                      ? `Last seen ${formatWhen(robot.lastSeenAt)}`
-                      : `${linkLabel[link]}${phone ? ` · ${Math.round(phone.battery)}%` : ""}`}
+                    {snap?.standby
+                      ? "Standby · wake it from here"
+                      : link === "offline"
+                        ? `Last seen ${formatWhen(robot.lastSeenAt)}`
+                        : `${linkLabel[link]}${phone ? ` · ${Math.round(phone.battery)}%` : ""}`}
                   </span>
                 </span>
               </button>
@@ -497,11 +536,25 @@ export function MissionControl({
                     Take over here
                   </button>
                 </div>
+              ) : selected && selectedSnap?.standby ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center text-cream">
+                  <p>
+                    {selected.name} is on standby. The camera and microphone are off, and the screen is dark.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => sendPower(selected.id, "wake")}
+                    disabled={powerNote?.id === selected.id && powerNote.type === "wake"}
+                    className="min-h-11 border-2 border-cream bg-mint px-5 font-display font-semibold text-ink hover:bg-cream disabled:opacity-60"
+                  >
+                    {powerNote?.id === selected.id && powerNote.type === "wake" ? "Waking…" : `Wake ${selected.name}`}
+                  </button>
+                </div>
               ) : (
                 <p className="absolute inset-0 flex items-center justify-center px-8 text-center text-cream">
                   {selected
                     ? selectedSnap?.link === "offline"
-                      ? `${selected.name} is asleep. Open the app on the phone to wake it.`
+                      ? `${selected.name} is off or out of reach. A tap on the phone wakes it.`
                       : "No picture yet. If Kevin is awake, the cheap camera is on its way."
                     : robots.length === 0
                       ? "No robot on stage yet. Add one, and its picture shows up here."
@@ -517,7 +570,7 @@ export function MissionControl({
                         live ? "bg-mint text-ink" : "bg-sun text-ink"
                       }`}
                     >
-                      ● {linkLabel[selectedSnap.link]}
+                      ● {statusLabel(selectedSnap)}
                     </span>
                     {rtt !== null ? (
                       <span className={`px-2 py-0.5 ${hudTone[rttTone(rtt)]}`}>{rtt} ms</span>
@@ -684,6 +737,61 @@ export function MissionControl({
                 </button>
               </div>
             </div>
+
+            {selected && selectedSnap && (selectedSnap.online || selectedSnap.standby) ? (
+              <div className="flex flex-wrap items-center gap-2 border-t-2 border-ink px-4 py-3" aria-label="Power">
+                <span className="mr-2 text-xs font-semibold uppercase tracking-[0.1em]">Mission</span>
+                {selectedSnap.standby ? (
+                  <button
+                    type="button"
+                    onClick={() => sendPower(selected.id, "wake")}
+                    className="min-h-11 border-2 border-ink bg-mint px-4 text-sm font-semibold hover:bg-ink hover:text-cream"
+                  >
+                    Wake
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => sendPower(selected.id, "standby")}
+                    disabled={powerNote?.id === selected.id && powerNote.type === "standby"}
+                    className="min-h-11 border-2 border-ink bg-white/60 px-4 text-sm font-semibold hover:bg-sun/40 disabled:opacity-60"
+                  >
+                    {powerNote?.id === selected.id && powerNote.type === "standby" ? "Ending…" : "End mission"}
+                  </button>
+                )}
+                {confirmOff ? (
+                  <span className="flex flex-wrap items-center gap-2 border-2 border-ink bg-rust px-3 py-1.5 text-sm" role="alert">
+                    Turn {selected.name} off? You can&apos;t wake it from here again; someone has to tap the phone.
+                    <button
+                      type="button"
+                      onClick={() => sendPower(selected.id, "off")}
+                      className="min-h-9 border-2 border-ink bg-ink px-3 font-semibold text-cream"
+                    >
+                      Turn off
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmOff(false)}
+                      className="min-h-9 border-2 border-ink bg-cream px-3 font-semibold"
+                    >
+                      Keep it on
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmOff(true)}
+                    className="min-h-11 border-2 border-ink bg-white/60 px-4 text-sm font-semibold hover:bg-rust"
+                  >
+                    {powerNote?.id === selected.id && powerNote.type === "off" ? "Turning off…" : "Turn off…"}
+                  </button>
+                )}
+                <span className="text-xs text-ink/75">
+                  End mission turns the camera off and keeps Kevin reachable. Kevin also does this by itself after 10
+                  minutes with nobody watching.
+                </span>
+              </div>
+            ) : null}
 
             <div className="hidden flex-wrap items-center gap-x-5 gap-y-2 border-t border-ink/20 px-4 py-3 text-sm sm:flex">
               <span>

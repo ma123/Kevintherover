@@ -10,10 +10,33 @@ The channel is private. Broadcasts do not echo back to the sender (`broadcast.se
 
 Presence:
 
-- The phone tracks `{ "role": "robot", "appVersion": "<string>" }`.
+- The phone tracks `{ "role": "robot", "appVersion": "<string>", "power": "awake" }`. `power` is `"awake"` or `"standby"`; a phone that leaves it out is awake.
 - The operator tracks `{ "role": "operator" }`.
 
-A robot is online when at least one presence entry has `role: "robot"`.
+A robot is online when at least one presence entry has `role: "robot"`. It is on standby when every robot entry says `power: "standby"`. Mission control places a call only to a robot that is online and not on standby.
+
+## Power
+
+Broadcast event name: `power`, operator to phone. It travels on the channel, not the data channel, so it reaches a phone on standby, which has no call.
+
+```json
+{ "type": "standby" }
+{ "type": "wake" }
+{ "type": "off" }
+```
+
+| State | Camera, mic, GPS, motor board | Screen | Channel | Woken by |
+| --- | --- | --- | --- | --- |
+| awake | on | face | joined, `power: "awake"` | – |
+| standby | off | black, lowest brightness | joined, `power: "standby"` | `wake` from mission control, the notification, or a tap |
+| off | off | may sleep | closed | a tap on the phone only |
+
+- `standby` ends the mission. The phone re-tracks presence as standby first, then closes the call, the camera, the sensors, and the board link. Mission control hangs up when it sees the presence change. The operator sends `stop` before `standby` or `off`.
+- `wake` starts the board, sensors, and call, then re-tracks presence as awake, so the next offer has a call to land in.
+- `off` is what the notification's Stop used to do: the phone leaves the channel and stays off across restarts until someone taps Wake me.
+- The phone goes to standby by itself after 10 minutes without a live operator call. The notification's button is Standby (or Wake on standby). Turning off on the phone is a long press on the standby screen.
+- Standby survives a restart of the app, so a phone left on standby does not come back with the camera on.
+- The screen stays on during standby on purpose. With the screen off, Android's Doze can cut the network, and then nothing could wake Kevin.
 
 Broadcast event name: `signal`.
 

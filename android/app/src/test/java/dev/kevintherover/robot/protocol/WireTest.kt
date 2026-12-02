@@ -82,4 +82,13 @@ class WireTest {
         assertEquals("v=0", json["sdp"]?.jsonPrimitive?.content)
         assertNull(json["from"]?.jsonPrimitive?.booleanOrNull)
     }
+
+    @Test
+    fun parsesPowerCommands() {
+        assertEquals("wake", parsePower(Json.parseToJsonElement("""{"type":"wake"}""")))
+        assertEquals("standby", parsePower(Json.parseToJsonElement("""{"type":"standby"}""")))
+        assertEquals("off", parsePower(Json.parseToJsonElement("""{"type":"off"}""")))
+        assertNull(parsePower(Json.parseToJsonElement("""{"type":"reboot"}""")))
+        assertNull(parsePower(Json.parseToJsonElement("\"wake\"")))
+    }
 }

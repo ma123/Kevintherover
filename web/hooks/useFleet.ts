@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DriveCommandValue } from "@/lib/drive";
 import type { Database } from "@/lib/database";
 import type { IceServer } from "@/lib/ice";
-import type { CameraFacing } from "@/lib/protocol";
+import type { CameraFacing, PowerCommand } from "@/lib/protocol";
 import { fetchIceServers } from "@/lib/rtc/ice-client";
 import { FleetManager } from "@/lib/rtc/FleetManager";
 import { openRobotChannel } from "@/lib/rtc/signaling";
@@ -79,6 +79,9 @@ export function useFleet(robotIds: string[]) {
     },
     stopAll() {
       managerRef.current?.stopAll();
+    },
+    power(id: string, command: PowerCommand) {
+      managerRef.current?.power(id, command);
     },
     takeOver(id: string) {
       managerRef.current?.takeOver(id);

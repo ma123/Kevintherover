@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -21,18 +22,22 @@ class RobotService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The notification button ends the mission but keeps Kevin reachable.
+        // Turning off for good is a long press on the phone, or "Turn off" in mission control.
         if (intent?.action == ACTION_STOP) {
-            (application as KevinApp).runtime.sleep()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+            (application as KevinApp).runtime.standby()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_WAKE) {
+            (application as KevinApp).runtime.resume()
+            return START_STICKY
         }
         val types = foregroundTypes()
         if (Build.VERSION.SDK_INT >= 34 && types == 0) {
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = notification()
+        val notification = build(this, standbyShown)
         try {
             if (Build.VERSION.SDK_INT >= 34 || (Build.VERSION.SDK_INT >= 29 && types != 0)) {
                 startForeground(NOTIFICATION_ID, notification, types)
@@ -45,45 +50,20 @@ class RobotService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        running = true
         // A null intent is the system restarting the service after it killed the process.
         // The runtime is new then, so wake it instead of showing an empty notification.
         if (intent == null) (application as KevinApp).runtime.wake()
         return START_STICKY
     }
 
-    private fun notification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Kevin", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Keeps the camera, microphone, and motor board awake."
-                },
-            )
-        }
-        val stop = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, RobotService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_kevin)
-            .setContentTitle("Kevin is awake")
-            .setContentText("Camera, microphone, and the motor board stay on.")
-            .setOngoing(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    1,
-                    Intent(this, dev.kevintherover.robot.MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            .addAction(0, "Stop", stop)
-            .build()
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
     }
+
+    private fun granted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun foregroundTypes(): Int {
         if (Build.VERSION.SDK_INT < 29) return 0
@@ -102,13 +82,66 @@ class RobotService : Service() {
         return types
     }
 
-    private fun granted(permission: String): Boolean =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
     companion object {
         const val ACTION_STOP = "dev.kevintherover.robot.STOP"
+        const val ACTION_WAKE = "dev.kevintherover.robot.WAKE"
         private const val TAG = "Kevin"
         private const val CHANNEL = "kevin-awake"
         private const val NOTIFICATION_ID = 7
+        @Volatile private var running = false
+        @Volatile private var standbyShown = false
+
+        /** Re-posts the notification for awake or standby, if the service is up. */
+        fun refresh(context: Context, standby: Boolean) {
+            standbyShown = standby
+            if (!running) return
+            try {
+                context.getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, build(context, standby))
+            } catch (error: SecurityException) {
+                // Notifications refused on Android 13+: the service still runs.
+                Log.w(TAG, "notification update refused", error)
+            }
+        }
+
+        private fun build(context: Context, standby: Boolean): Notification {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.getNotificationChannel(CHANNEL) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(CHANNEL, "Kevin", NotificationManager.IMPORTANCE_LOW).apply {
+                        description = "Keeps the camera, microphone, and motor board awake."
+                    },
+                )
+            }
+            val stop = PendingIntent.getService(
+                context,
+                0,
+                Intent(context, RobotService::class.java).setAction(if (standby) ACTION_WAKE else ACTION_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            return NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_kevin)
+                .setContentTitle(if (standby) "Kevin is on standby" else "Kevin is awake")
+                .setContentText(
+                    if (standby) {
+                        "Camera and microphone are off. Mission control can wake me."
+                    } else {
+                        "Camera, microphone, and the motor board stay on."
+                    },
+                )
+                .setOngoing(true)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        context,
+                        1,
+                        Intent(context, dev.kevintherover.robot.MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+                .addAction(0, if (standby) "Wake" else "Standby", stop)
+                .build()
+        }
     }
 }

@@ -51,9 +51,24 @@ export type SignalMessage =
 
 export type ByeReason = "busy" | "replaced";
 
+/** awake: camera ready, calls welcome. standby: in the channel, camera off, no calls until woken. */
+export type PowerState = "awake" | "standby";
+
+/** A phone that does not send power (an older app) is awake. */
 export type PresenceTrack =
-  | { role: "robot"; appVersion: string }
+  | { role: "robot"; appVersion: string; power?: PowerState }
   | { role: "operator" };
+
+/** Broadcast event for power commands, operator to phone. */
+export const POWER_EVENT = "power";
+
+/**
+ * wake: standby to awake. standby: end the mission, keep listening.
+ * off: what Stop on the phone used to do; only a tap on the phone wakes it again.
+ */
+export type PowerCommand = { type: "wake" } | { type: "standby" } | { type: "off" };
+
+export type RobotPresence = { online: boolean; standby: boolean };
 
 export type DriveCommand = { t: "drive"; l: number; r: number };
 export type StopCommand = { t: "stop" };
@@ -173,6 +188,29 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | nul
 
 function sessionOf(value: unknown): string | null {
   return typeof value === "string" && UUID.test(value) ? value : null;
+}
+
+export function parsePowerCommand(value: unknown): PowerCommand | null {
+  if (!isRecord(value)) return null;
+  const type = oneOf(value.type, ["wake", "standby", "off"] as const);
+  return type ? { type } : null;
+}
+
+/**
+ * Reads a Realtime presence state. Online: some entry has role "robot".
+ * Standby: every robot entry says power "standby", so a second, awake phone session still counts.
+ */
+export function readRobotPresence(state: unknown): RobotPresence {
+  if (!isRecord(state)) return { online: false, standby: false };
+  const robots: Record<string, unknown>[] = [];
+  for (const metas of Object.values(state)) {
+    if (!Array.isArray(metas)) continue;
+    for (const meta of metas) {
+      if (isRecord(meta) && meta.role === "robot") robots.push(meta);
+    }
+  }
+  if (robots.length === 0) return { online: false, standby: false };
+  return { online: true, standby: robots.every((meta) => meta.power === "standby") };
 }
 
 export function parseSignal(value: unknown): SignalMessage | null {
