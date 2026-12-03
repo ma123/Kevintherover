@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { brevoConfigFromEnv, subscribeNewsletter } from "@/lib/brevo";
+import { requestContext, sendWaitlistAlert } from "@/lib/discord";
 import { normalizeEmail } from "@/lib/email";
 import { originAllowed } from "@/lib/origin";
 import { allowWaitlist } from "@/lib/rate-limit";
@@ -95,6 +96,10 @@ export async function POST(request: Request) {
   const signup = await subscribeNewsletter({ email, config: brevo });
   if (!signup.ok) {
     console.error("brevo newsletter failed", signup.status, signup.code);
+    const context = requestContext(request.headers);
+    after(() =>
+      sendWaitlistAlert({ outcome: "failed", email, detail: `${signup.status} ${signup.code}`, ...context }),
+    );
     return respond(request, submission.asJson, 502, "down");
   }
 
@@ -109,5 +114,9 @@ export async function POST(request: Request) {
   }
 
   const code: WaitlistCode = signup.status === "already" ? "already" : "ok";
+  // Sent after the response, so Discord never slows the form. Bots caught by the
+  // honeypot or the rate limit never get here.
+  const context = requestContext(request.headers);
+  after(() => sendWaitlistAlert({ outcome: signup.status, email, ...context }));
   return respond(request, submission.asJson, 200, code);
 }

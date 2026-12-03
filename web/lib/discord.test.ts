@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { discordWebhookUrl, loginAlertMessage, requestContext } from "./discord.ts";
+import { discordWebhookUrl, loginAlertMessage, requestContext, waitlistAlertMessage } from "./discord.ts";
 
 describe("discordWebhookUrl", () => {
   it("accepts a Discord webhook", () => {
@@ -45,5 +45,20 @@ describe("requestContext", () => {
       }),
     );
     assert.deepEqual(context, { ip: "5.6.7.8", place: "Nové Zámky, SK", userAgent: "Test" });
+  });
+});
+
+describe("waitlistAlertMessage", () => {
+  it("says what happened to the signup", () => {
+    assert.match(waitlistAlertMessage({ outcome: "created", email: "a@b.sk" }), /New subscriber/);
+    assert.match(waitlistAlertMessage({ outcome: "already", email: "a@b.sk" }), /already on the list/);
+    const failed = waitlistAlertMessage({ outcome: "failed", email: "a@b.sk", detail: "502 timeout" });
+    assert.match(failed, /Subscribe failed/);
+    assert.match(failed, /`502 timeout`/);
+  });
+
+  it("keeps the email inside its code span", () => {
+    const line = waitlistAlertMessage({ outcome: "created", email: "x`@everyone`y@b.sk" }).split("\n")[1];
+    assert.equal(line.split("`").length, 3);
   });
 });
