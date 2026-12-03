@@ -12,8 +12,8 @@ import {
 
 const titles = [
   "Day 0: Intro",
-  "Server and a test: “I have a home on the internet”",
-  "The app: “I can see”",
+  "Day 1: “I have a home on the internet”",
+  "Day 2: “I can see”",
   "The brain: “I got a brain”",
   "Building the body",
   "First steps around the room",
@@ -37,9 +37,9 @@ describe("milestones", () => {
       milestones.map((item) => item.title),
       titles,
     );
-    assert.equal(milestones[0]?.status, "done");
-    assert.equal(milestones[1]?.status, "in-progress");
-    assert.ok(milestones.slice(2).every((item) => item.status === "upcoming"));
+    assert.ok(milestones.slice(0, 3).every((item) => item.status === "done"));
+    assert.equal(milestones[3]?.status, "in-progress");
+    assert.ok(milestones.slice(4).every((item) => item.status === "upcoming"));
     assert.deepEqual(
       milestones.filter((item) => item.finale).map((item) => item.title),
       ["THE MISSION, live"],
@@ -68,24 +68,24 @@ describe("milestones", () => {
   });
 
   it("only counts a tape as out when it is done and playable", () => {
-    assert.equal(releasedCount(), 1);
+    assert.equal(releasedCount(), 3);
     assert.equal(
       releasedCount([{ ...milestones[0]!, youtube: null }]),
       0,
     );
     assert.equal(
-      releasedCount([{ ...milestones[1]!, youtube: "abc-def_ghi" }]),
+      releasedCount([{ ...milestones[3]!, youtube: "abc-def_ghi" }]),
       0,
     );
   });
 
   it("finds the latest tape and the next episode", () => {
     const latest = latestTape();
-    assert.equal(latest?.episode, 0);
-    assert.equal(latest?.embed, "https://www.youtube-nocookie.com/embed/i3FkVd9z1nU");
-    assert.equal(latest?.watch, "https://www.youtube.com/shorts/i3FkVd9z1nU");
+    assert.equal(latest?.episode, 2);
+    assert.equal(latest?.embed, "https://www.youtube-nocookie.com/embed/mIiO6hbSZVE");
+    assert.equal(latest?.watch, "https://www.youtube.com/shorts/mIiO6hbSZVE");
     assert.equal(latestTape([{ ...milestones[0]!, youtube: null }]), null);
-    assert.equal(nextEpisode()?.episode, 1);
+    assert.equal(nextEpisode()?.episode, 3);
   });
 });
 
