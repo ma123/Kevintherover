@@ -64,18 +64,15 @@ export function loginAlertMessage(alert: LoginAlert): string {
   return lines.join("\n");
 }
 
-/** Never throws and gives up after 3 s: an alert must not break or slow sign-in. */
-export async function sendLoginAlert(
-  alert: LoginAlert,
-  webhook = discordWebhookUrl(process.env.DISCORD_WEBHOOK_URL),
-): Promise<void> {
+/** Never throws and gives up after 3 s: an alert must not break or slow the request. */
+async function postToDiscord(content: string, webhook: string | null): Promise<void> {
   if (!webhook) return;
   try {
     const response = await fetch(webhook, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        content: loginAlertMessage(alert),
+        content,
         // An email like "@everyone" must not ping the whole server.
         allowed_mentions: { parse: [] },
       }),
@@ -85,6 +82,52 @@ export async function sendLoginAlert(
   } catch (error) {
     console.error("discord alert failed", error);
   }
+}
+
+export async function sendLoginAlert(
+  alert: LoginAlert,
+  webhook = discordWebhookUrl(process.env.DISCORD_WEBHOOK_URL),
+): Promise<void> {
+  await postToDiscord(loginAlertMessage(alert), webhook);
+}
+
+/**
+ * created: new address, Brevo sent the confirmation email.
+ * already: the address was on the list. failed: Brevo refused or was down.
+ */
+export type WaitlistOutcome = "created" | "already" | "failed";
+
+export type WaitlistAlert = {
+  outcome: WaitlistOutcome;
+  email: string;
+  ip?: string | null;
+  place?: string | null;
+  userAgent?: string | null;
+  detail?: string | null;
+};
+
+const outcomeLine: Record<WaitlistOutcome, string> = {
+  created: "📬 New subscriber · confirmation email sent",
+  already: "🔁 Subscribe again · already on the list",
+  failed: "⚠️ Subscribe failed · Brevo didn't take it",
+};
+
+export function waitlistAlertMessage(alert: WaitlistAlert): string {
+  const lines = [
+    `**${outcomeLine[alert.outcome]}**`,
+    `Email: ${code(alert.email, 254)}`,
+    `IP: ${code(alert.ip, 64)}${alert.place ? ` · ${code(alert.place, 80)}` : ""}`,
+    `Browser: ${code(alert.userAgent, 160)}`,
+  ];
+  if (alert.detail) lines.push(`Detail: ${code(alert.detail, 160)}`);
+  return lines.join("\n");
+}
+
+export async function sendWaitlistAlert(
+  alert: WaitlistAlert,
+  webhook = discordWebhookUrl(process.env.DISCORD_WEBHOOK_URL),
+): Promise<void> {
+  await postToDiscord(waitlistAlertMessage(alert), webhook);
 }
 
 /** Who is knocking, from the request headers Vercel sets. */
