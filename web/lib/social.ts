@@ -15,4 +15,9 @@ export const socials = [
     handle: "@kevintherover",
     href: "https://www.instagram.com/kevintherover",
   },
+  {
+    name: "X",
+    handle: "@Marek94097851",
+    href: "https://x.com/Marek94097851",
+  },
 ] as const;

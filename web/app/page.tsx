@@ -238,7 +238,7 @@ export default async function HomePage({
           <div className="grid gap-10 border-2 border-ink bg-sun p-6 sm:p-8 md:grid-cols-[1.4fr_1fr]">
             <WaitlistForm />
             <div>
-              <p className="text-sm font-semibold">The short version, on video:</p>
+              <p className="text-sm font-semibold">The short version, in videos and posts:</p>
               <ul className="mt-3 grid gap-3">
                 {socials.map((link) => (
                   <li key={link.name}>
