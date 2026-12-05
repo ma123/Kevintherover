@@ -98,6 +98,14 @@ export class RobotConnection {
     this.sendCommand({ t: "quality", level });
   }
 
+  /** Ask the phone to connect to a Bluetooth device from its nearby list. */
+  connectBoard(id: string): boolean {
+    if (this.snapshot.link !== "live") return false;
+    this.trace(`board pick ${id}`);
+    this.sendCommand({ t: "board", id });
+    return true;
+  }
+
   setRobotMic(on: boolean): void {
     this.micOn = on;
     this.sendCommand({ t: "mic", on });

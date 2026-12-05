@@ -100,6 +100,40 @@ describe("parseRobotMessage", () => {
     assert.equal(message.uptimeS, 4);
   });
 
+  it("reads the nearby Bluetooth list and drops bad entries", () => {
+    const message = parseRobotMessage({
+      t: "telemetry",
+      ts: 1,
+      uptimeS: 1,
+      board: {
+        ble: "scanning",
+        rssi: 0,
+        profile: "something-new",
+        motorMv: 0,
+        nearby: [
+          { id: "AA:BB:CC:DD:EE:01", name: "VEXLE2", rssi: -58, known: true },
+          { id: "AA:BB:CC:DD:EE:02", rssi: -80, known: false },
+          { id: "not-an-address", name: "x", rssi: -50, known: false },
+          { id: "AA:BB:CC:DD:EE:03", name: "no rssi", known: false },
+        ],
+      },
+    });
+    if (message?.t !== "telemetry") return assert.fail("not telemetry");
+    assert.equal(message.board?.profile, "uart");
+    assert.deepEqual(message.board?.nearby, [
+      { id: "AA:BB:CC:DD:EE:01", name: "VEXLE2", rssi: -58, known: true },
+      { id: "AA:BB:CC:DD:EE:02", name: null, rssi: -80, known: false },
+    ]);
+    assert.equal(
+      parseRobotMessage({ t: "telemetry", ts: 1, uptimeS: 1, board: { ble: "connected", rssi: -60, profile: "uart", motorMv: 3900, name: "VEXLE2" } })?.t,
+      "telemetry",
+    );
+  });
+
+  it("reads the unusable-device event", () => {
+    assert.deepEqual(parseRobotMessage({ t: "event", kind: "ble_unusable" }), { t: "event", kind: "ble_unusable" });
+  });
+
   it("reads events and pongs", () => {
     assert.deepEqual(parseRobotMessage({ t: "event", kind: "bump" }), {
       t: "event",

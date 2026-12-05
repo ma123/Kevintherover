@@ -83,6 +83,9 @@ export function useFleet(robotIds: string[]) {
     power(id: string, command: PowerCommand) {
       managerRef.current?.power(id, command);
     },
+    connectBoard(robotId: string, deviceId: string): boolean {
+      return managerRef.current?.connectBoard(robotId, deviceId) ?? false;
+    },
     takeOver(id: string) {
       managerRef.current?.takeOver(id);
     },

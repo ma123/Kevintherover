@@ -77,6 +77,10 @@ export class FleetManager {
     connection.power(command);
   }
 
+  connectBoard(robotId: string, deviceId: string): boolean {
+    return this.connections.get(robotId)?.connectBoard(deviceId) ?? false;
+  }
+
   takeOver(id: string): void {
     this.connections.get(id)?.takeOver();
   }

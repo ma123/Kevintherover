@@ -30,6 +30,16 @@ class WireTest {
     }
 
     @Test
+    fun readsABoardPick() {
+        assertEquals(
+            BoardCommand("AA:BB:CC:DD:EE:0F"),
+            parseOperatorCommand(Json.parseToJsonElement("""{"t":"board","id":"aa:bb:cc:dd:ee:0f"}""")),
+        )
+        assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"board","id":"not-an-address"}""")))
+        assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"board"}""")))
+    }
+
+    @Test
     fun readsTakeoverAndBusy() {
         val takeover = parseSignal(
             Json.parseToJsonElement("""{"type":"offer","session":"$session","sdp":"v=0","takeover":true}"""),
