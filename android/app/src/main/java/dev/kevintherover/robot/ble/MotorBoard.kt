@@ -288,10 +288,31 @@ class MotorBoard(context: Context) {
     private fun pick(gatt: BluetoothGatt): Profile? {
         val hm = gatt.getService(HM10_SERVICE)?.getCharacteristic(HM10_CHAR)
         if (hm != null) return Profile("hm10", write = hm, notify = hm)
-        val nus = gatt.getService(NUS_SERVICE) ?: return null
-        val write = nus.getCharacteristic(NUS_WRITE) ?: return null
-        val notify = nus.getCharacteristic(NUS_NOTIFY) ?: write
-        return Profile("nus", write = write, notify = notify)
+        val nus = gatt.getService(NUS_SERVICE)
+        val nusWrite = nus?.getCharacteristic(NUS_WRITE)
+        if (nusWrite != null) {
+            return Profile("nus", write = nusWrite, notify = nus.getCharacteristic(NUS_NOTIFY) ?: nusWrite)
+        }
+        return pickUart(gatt)
+    }
+
+    /**
+     * Clones like VEXLE2 keep a serial port under their own ids (often FFE0 with FFE1/FFE2
+     * split). Take the first non-standard service that has one characteristic to write and
+     * one to notify. The board talks the same D/S/B lines either way.
+     */
+    private fun pickUart(gatt: BluetoothGatt): Profile? {
+        val writable = BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
+        val notifying = BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE
+        val services = gatt.services.sortedByDescending { it.uuid == HM10_SERVICE }
+        for (service in services) {
+            if (service.uuid in STANDARD_SERVICES) continue
+            val write = service.characteristics.firstOrNull { it.properties and writable != 0 } ?: continue
+            val notify = service.characteristics.firstOrNull { it.properties and notifying != 0 } ?: continue
+            Log.i(TAG, "serial port on ${service.uuid}")
+            return Profile("uart", write = write, notify = notify)
+        }
+        return null
     }
 
     private fun writeTypeFor(characteristic: BluetoothGattCharacteristic): Int {
@@ -413,10 +434,14 @@ class MotorBoard(context: Context) {
         val NUS_WRITE: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
         val NUS_NOTIFY: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        /** Generic access, generic attribute, device info, battery: never the serial port. */
+        val STANDARD_SERVICES: Set<UUID> = listOf("1800", "1801", "180a", "180f").map {
+            UUID.fromString("0000$it-0000-1000-8000-00805f9b34fb")
+        }.toSet()
 
         fun knownName(name: String?): Boolean {
             if (name.isNullOrBlank()) return false
-            return listOf("HMSoft", "BT05", "MLT-BT05", "JDY", "Kevin").any { token ->
+            return listOf("HMSoft", "BT05", "MLT-BT05", "JDY", "VEXLE2", "Kevin").any { token ->
                 name.contains(token, ignoreCase = true)
             }
         }
