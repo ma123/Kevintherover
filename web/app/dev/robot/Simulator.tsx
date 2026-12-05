@@ -228,7 +228,7 @@ export function Simulator() {
           phone: { battery, charging, batteryTempC: 31, thermal: "none" },
           net: { type: "WIFI", signalDbm: -48, level: 4, operator: "simulator" },
           env: { lux: 12000, pressureHpa: 1012 },
-          board: { ble: "connected", rssi: -61, profile: "hm10", motorMv: 7600 },
+          board: { ble: "connected", rssi: -61, profile: "hm10", motorMv: 7600, nearby: [] },
           media: {
             cam: facingRef.current,
             quality: qualityRef.current,

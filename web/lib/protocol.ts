@@ -29,10 +29,14 @@ export type SignalRole = "operator" | "robot";
 export type CameraFacing = "front" | "back";
 export type QualityLevel = "thumb" | "full";
 export type BleState = "connected" | "scanning" | "off";
-export type BleProfile = "hm10" | "nus";
+/** uart: a clone with its own serial-port ids, found by its characteristics. */
+export type BleProfile = "hm10" | "nus" | "uart";
+
+/** A Bluetooth LE device the phone hears. known: it would connect to it on its own. */
+export type NearbyBoard = { id: string; name: string | null; rssi: number; known: boolean };
 export type ThermalStatus = "none" | "light" | "moderate" | "severe";
 export type NetworkType = "LTE" | "5G" | "WIFI" | "NONE";
-export type EventKind = "bump" | "flipped" | "ble_lost" | "ble_ok" | "low_battery";
+export type EventKind = "bump" | "flipped" | "ble_lost" | "ble_ok" | "ble_unusable" | "low_battery";
 
 export type SignalMessage =
   /** takeover: replace another window's live call instead of being told "busy". */
@@ -76,6 +80,8 @@ export type CamCommand = { t: "cam"; facing: CameraFacing };
 export type QualityCommand = { t: "quality"; level: QualityLevel };
 export type MicCommand = { t: "mic"; on: boolean };
 export type PingCommand = { t: "ping"; ts: number };
+/** Connect the phone to this Bluetooth device, picked from its nearby list. */
+export type BoardCommand = { t: "board"; id: string };
 
 export type OperatorCommand =
   | DriveCommand
@@ -83,7 +89,8 @@ export type OperatorCommand =
   | CamCommand
   | QualityCommand
   | MicCommand
-  | PingCommand;
+  | PingCommand
+  | BoardCommand;
 
 export type GpsFix = {
   lat: number;
@@ -125,6 +132,10 @@ export type BoardSample = {
   rssi: number;
   profile: BleProfile;
   motorMv: number;
+  /** The connected board's name, if it advertises one. */
+  name?: string;
+  /** Devices in range while no board is connected, strongest first. */
+  nearby: NearbyBoard[];
 };
 
 export type MediaSample = {
@@ -347,11 +358,25 @@ function boardOf(value: unknown): BoardSample | undefined {
   if (!isRecord(value)) return undefined;
   const ble = oneOf(value.ble, ["connected", "scanning", "off"] as const);
   const rssi = num(value.rssi);
-  const profile = oneOf(value.profile, ["hm10", "nus"] as const);
+  // An unknown profile from a newer app still shows the board.
+  const profile = oneOf(value.profile, ["hm10", "nus", "uart"] as const) ?? "uart";
   const motorMv = num(value.motorMv);
-  if (!ble || rssi === null || !profile || motorMv === null) return undefined;
-  return { ble, rssi, profile, motorMv };
+  if (!ble || rssi === null || motorMv === null) return undefined;
+  const name = typeof value.name === "string" && value.name.trim() ? value.name.slice(0, 40) : undefined;
+  const nearby = Array.isArray(value.nearby)
+    ? value.nearby.flatMap((item): NearbyBoard[] => {
+        if (!isRecord(item) || typeof item.id !== "string" || !BLE_ADDRESS.test(item.id)) return [];
+        const itemRssi = num(item.rssi);
+        if (itemRssi === null) return [];
+        const itemName = typeof item.name === "string" && item.name.trim() ? item.name.slice(0, 40) : null;
+        return [{ id: item.id, name: itemName, rssi: itemRssi, known: item.known === true }];
+      }).slice(0, 20)
+    : [];
+  return name ? { ble, rssi, profile, motorMv, name, nearby } : { ble, rssi, profile, motorMv, nearby };
 }
+
+/** A Bluetooth address as Android reports it. */
+export const BLE_ADDRESS = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
 
 function mediaOf(value: unknown): MediaSample | undefined {
   if (!isRecord(value)) return undefined;
@@ -392,6 +417,7 @@ export function parseRobotMessage(value: unknown): RobotMessage | null {
       "flipped",
       "ble_lost",
       "ble_ok",
+      "ble_unusable",
       "low_battery",
     ] as const);
     return kind ? { t: "event", kind } : null;
@@ -429,6 +455,8 @@ export function eventCopy(kind: EventKind): string {
       return "The motor board went quiet.";
     case "ble_ok":
       return "The motor board is back.";
+    case "ble_unusable":
+      return "That Bluetooth device has no serial port Kevin can talk to.";
     case "low_battery":
       return "Battery is getting low.";
   }

@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
 import { RobotVideo } from "@/components/mission/RobotVideo";
+import { BoardPicker } from "@/components/mission/BoardPicker";
 import { TelemetryPanel } from "@/components/mission/TelemetryPanel";
 import { useDriveInput } from "@/hooks/useDriveInput";
 import { useFleet } from "@/hooks/useFleet";
@@ -840,7 +841,16 @@ export function MissionControl({
               </p>
             </section>
             {selected ? (
-              <TelemetryPanel telemetry={telemetry} pingMs={selectedSnap?.pingMs ?? null} />
+              <>
+                <BoardPicker
+                  key={selected.id}
+                  board={telemetry?.board}
+                  live={selectedSnap?.link === "live"}
+                  robotName={selected.name}
+                  onPick={(deviceId) => fleet.connectBoard(selected.id, deviceId)}
+                />
+                <TelemetryPanel telemetry={telemetry} pingMs={selectedSnap?.pingMs ?? null} />
+              </>
             ) : (
               <p className="border-2 border-dashed border-ink p-4 text-sm">
                 Pick a robot to see its battery, link, and motion.

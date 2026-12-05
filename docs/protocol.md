@@ -89,6 +89,7 @@ Operator to phone:
 { "t": "quality", "level": "thumb" }
 { "t": "mic", "on": true }
 { "t": "ping", "ts": 1730000000000 }
+{ "t": "board", "id": "AA:BB:CC:DD:EE:FF" }
 ```
 
 `l` and `r` are integers from -100 to 100. Drive is sent at 20 Hz while the wheels should be turning. `facing` is `"front"` or `"back"`. `level` is `"thumb"` or `"full"`. `mic` is the phone microphone, not the operator's push-to-talk. A `ping` is answered with `pong` carrying the same `ts`.
@@ -102,7 +103,7 @@ Phone to operator, telemetry about once a second:
   "phone": { "battery": 0, "charging": false, "batteryTempC": 0, "thermal": "none" },
   "net": { "type": "LTE", "signalDbm": 0, "level": 0, "operator": "" },
   "env": { "lux": 0, "pressureHpa": 0 },
-  "board": { "ble": "connected", "rssi": 0, "profile": "hm10", "motorMv": 0 },
+  "board": { "ble": "connected", "rssi": 0, "profile": "hm10", "motorMv": 0, "name": "HMSoft", "nearby": [] },
   "media": { "cam": "back", "quality": "thumb", "mic": true, "rttMs": 0, "bitrateKbps": 0, "fps": 0, "width": 0, "height": 0, "lossPct": 0 },
   "uptimeS": 0 }
 ```
@@ -119,7 +120,9 @@ Enums:
 { "t": "event", "kind": "bump" }
 ```
 
-`kind` is `bump`, `flipped`, `ble_lost`, `ble_ok`, or `low_battery`.
+`kind` is `bump`, `flipped`, `ble_lost`, `ble_ok`, `ble_unusable`, or `low_battery`.
+
+`board.profile` is `hm10`, `nus`, or `uart` (a clone found by its characteristics). While no board is connected, `board.nearby` lists up to 12 Bluetooth LE devices the phone heard in the last 25 s, strongest first: `{ "id": "AA:BB:…", "name": "VEXLE2", "rssi": -58, "known": true }`. `known` means the phone would connect to it on its own. Mission control shows the list and the operator can pick one: `{ "t": "board", "id": … }`. The phone stops searching and tries it, even if unknown; on success it becomes the remembered board. A picked device without a usable serial port sends `ble_unusable`.
 
 ## BLE
 

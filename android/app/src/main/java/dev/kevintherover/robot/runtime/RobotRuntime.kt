@@ -12,6 +12,7 @@ import dev.kevintherover.robot.call.SignalLink
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
 import dev.kevintherover.robot.net.registerDevice
+import dev.kevintherover.robot.protocol.BoardCommand
 import dev.kevintherover.robot.protocol.DRIVE_WATCHDOG_MS
 import dev.kevintherover.robot.protocol.DriveCommand
 import dev.kevintherover.robot.protocol.MicCommand
@@ -426,6 +427,15 @@ class RobotRuntime(private val app: Application) {
                         rssi = it.rssi,
                         profile = it.profile,
                         motorMv = it.motorMv,
+                        name = it.name,
+                        nearby = it.nearby.map { device ->
+                            dev.kevintherover.robot.protocol.NearbyBoard(
+                                id = device.id,
+                                name = device.name,
+                                rssi = device.rssi,
+                                known = device.known,
+                            )
+                        },
                     )
                 },
                 media = active?.media(),
@@ -475,6 +485,7 @@ class RobotRuntime(private val app: Application) {
                 board?.send(STOP_LINE)
             }
             is MicCommand -> listening = command.on
+            is BoardCommand -> board?.connectTo(command.id)
             else -> Unit
         }
     }

@@ -72,6 +72,11 @@ data class QualityCommand(val level: String) : OperatorCommand
 data class MicCommand(val on: Boolean) : OperatorCommand
 data class PingCommand(val ts: Long) : OperatorCommand
 
+/** Connect to this Bluetooth address, picked by the operator from the nearby list. */
+data class BoardCommand(val id: String) : OperatorCommand
+
+private val BLE_ADDRESS = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+
 @Serializable
 data class GpsFix(
     val lat: Double,
@@ -121,6 +126,19 @@ data class BoardSample(
     val rssi: Int,
     val profile: String,
     val motorMv: Int,
+    /** The connected board's advertised name, if it has one. */
+    val name: String? = null,
+    /** What the phone hears while no board is connected, strongest first. */
+    val nearby: List<NearbyBoard> = emptyList(),
+)
+
+/** One Bluetooth LE device in range. known: the phone would connect to it on its own. */
+@Serializable
+data class NearbyBoard(
+    val id: String,
+    val name: String? = null,
+    val rssi: Int,
+    val known: Boolean,
 )
 
 @Serializable
@@ -243,6 +261,7 @@ fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
         "quality" -> record.text("level")?.takeIf { it == "thumb" || it == "full" }?.let { QualityCommand(it) }
         "mic" -> record.bool("on")?.let { MicCommand(it) }
         "ping" -> record.num("ts")?.let { PingCommand(it.toLong()) }
+        "board" -> record.text("id")?.uppercase()?.takeIf { BLE_ADDRESS.matches(it) }?.let { BoardCommand(it) }
         else -> null
     }
 }

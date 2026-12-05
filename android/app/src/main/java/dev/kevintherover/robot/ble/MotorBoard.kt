@@ -38,7 +38,15 @@ data class BoardSnapshot(
     val rssi: Int = 0,
     val profile: String = "hm10",
     val motorMv: Int = 0,
+    val name: String? = null,
+    /** Devices heard while no board is connected, strongest first. */
+    val nearby: List<NearbyDevice> = emptyList(),
 )
+
+/** known: a board the phone connects to on its own (HM-10, Nordic UART, a known name, or the last board). */
+data class NearbyDevice(val id: String, val name: String?, val rssi: Int, val known: Boolean)
+
+private data class Heard(val device: NearbyDevice, val at: Long)
 
 /**
  * One write at a time, and only the newest line is kept. Drive commands arrive
@@ -62,6 +70,10 @@ class MotorBoard(context: Context) {
     private var lost = false
     private var connectGeneration = 0
     private val incoming = StringBuilder()
+    private val heard = LinkedHashMap<String, Heard>()
+    private var activeScan: ScanCallback? = null
+    /** The operator's last pick, so a device without a serial port can be reported. */
+    private var picked: String? = null
 
     @Volatile
     var snapshot = BoardSnapshot()
@@ -89,6 +101,7 @@ class MotorBoard(context: Context) {
         handler.removeCallbacksAndMessages(null)
         handler.post {
             latest = null
+            stopScan()
             closeGatt()
         }
         runCatching { app.unregisterReceiver(radio) }
@@ -101,6 +114,31 @@ class MotorBoard(context: Context) {
         handler.post {
             latest = bytes
             pump()
+        }
+    }
+
+    /**
+     * The operator picked a device from the nearby list. Stop searching and try it, even
+     * if it is not a board the phone knows. If it works, it becomes the remembered board.
+     */
+    fun connectTo(address: String) {
+        if (!started) return
+        handler.post {
+            if (!BluetoothAdapter.checkBluetoothAddress(address)) return@post
+            val device = runCatching { adapter()?.getRemoteDevice(address) }.getOrNull() ?: return@post
+            Log.i(TAG, "operator picked $address")
+            picked = address
+            stopScan()
+            attempt = 0
+            connect(device)
+            val generation = connectGeneration
+            handler.postDelayed({
+                if (started && generation == connectGeneration && snapshot.ble != "connected") {
+                    Log.i(TAG, "picked $address did not answer")
+                    closeGatt()
+                    scan(byName = true)
+                }
+            }, PICK_TIMEOUT_MS)
         }
     }
 
@@ -139,9 +177,15 @@ class MotorBoard(context: Context) {
         }
     }
 
+    /**
+     * Two kinds of window take turns: one filtered to the board services (it also works
+     * with the screen off), one open to every device (it fills the operator's nearby list).
+     * Known boards are joined at once; anything else waits for the operator to pick it.
+     */
     @SuppressLint("MissingPermission")
     private fun scan(byName: Boolean) {
         val scanner = adapter()?.bluetoothLeScanner ?: return publish("off")
+        stopScan()
         publish("scanning")
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         val filters = if (byName) {
@@ -155,14 +199,18 @@ class MotorBoard(context: Context) {
         val generation = ++scanGeneration
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val callback = this
                 // Scan results arrive on a binder thread; the GATT state lives on the BLE thread.
                 handler.post {
                     if (!started || generation != scanGeneration) return@post
                     val name = runCatching { result.device.name }.getOrNull()
-                    if (byName && !knownName(name)) return@post
-                    scanGeneration += 1
-                    runCatching { scanner.stopScan(callback) }
+                        ?: result.scanRecord?.deviceName
+                    val services = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid }
+                    val address = result.device.address
+                    val known = !byName || HM10_SERVICE in services || NUS_SERVICE in services ||
+                        knownName(name) || address == prefs.getString(MAC, null)
+                    remember(NearbyDevice(address, name?.take(40), result.rssi, known))
+                    if (!known) return@post
+                    stopScan()
                     connect(result.device)
                 }
             }
@@ -174,6 +222,7 @@ class MotorBoard(context: Context) {
         }
         try {
             scanner.startScan(filters, settings, callback)
+            activeScan = callback
         } catch (error: SecurityException) {
             Log.e(TAG, "scan permission", error)
             publish("off")
@@ -181,12 +230,33 @@ class MotorBoard(context: Context) {
         }
         handler.postDelayed({
             if (!started || generation != scanGeneration) return@postDelayed
-            runCatching { scanner.stopScan(callback) }
+            stopScan()
             if (snapshot.ble == "connected") return@postDelayed
-            // Service filter first, then names; after both, back off and start over,
-            // so a board switched on later is still found.
-            if (!byName) scan(byName = true) else scheduleReconnect()
-        }, 8_000)
+            // Keep listening: the operator's list stays fresh and a board switched on
+            // later is still found. A short pause keeps Android's scan limit happy.
+            // A pick or a connect in the pause bumps the generation and cancels this.
+            val paused = scanGeneration
+            handler.postDelayed({
+                if (started && paused == scanGeneration && snapshot.ble != "connected") scan(byName = !byName)
+            }, SCAN_PAUSE_MS)
+        }, SCAN_WINDOW_MS)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopScan() {
+        val callback = activeScan ?: return
+        activeScan = null
+        scanGeneration += 1
+        runCatching { adapter()?.bluetoothLeScanner?.stopScan(callback) }
+    }
+
+    private fun remember(device: NearbyDevice) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        heard[device.id] = Heard(device, now)
+        heard.entries.removeAll { now - it.value.at > NEARBY_TTL_MS }
+        snapshot = snapshot.copy(
+            nearby = heard.values.map { it.device }.sortedByDescending { it.rssi }.take(NEARBY_MAX),
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -227,14 +297,26 @@ class MotorBoard(context: Context) {
                     scheduleReconnect()
                     return@post
                 }
+                val address = gatt.device.address
                 val picked = pick(gatt) ?: run {
+                    if (address == this@MotorBoard.picked) {
+                        // The operator's device answered but has nothing to talk to.
+                        this@MotorBoard.picked = null
+                        onEvent?.invoke("ble_unusable")
+                    }
                     closeGatt()
                     scheduleReconnect()
                     return@post
                 }
+                this@MotorBoard.picked = null
                 writeChar = picked.write
                 writeType = writeTypeFor(picked.write)
-                snapshot = snapshot.copy(profile = picked.name)
+                heard.clear()
+                snapshot = snapshot.copy(
+                    profile = picked.name,
+                    name = runCatching { gatt.device.name }.getOrNull()?.take(40),
+                    nearby = emptyList(),
+                )
                 enableNotify(gatt, picked.notify)
                 prefs.edit().putString(MAC, gatt.device.address).apply()
                 attempt = 0
@@ -428,6 +510,12 @@ class MotorBoard(context: Context) {
         const val TAG = "Kevin"
         const val PREFS = "kevin-board"
         const val MAC = "mac"
+        const val SCAN_WINDOW_MS = 8_000L
+        const val SCAN_PAUSE_MS = 1_500L
+        const val PICK_TIMEOUT_MS = 12_000L
+        /** A device not heard for this long drops off the operator's list. */
+        const val NEARBY_TTL_MS = 25_000L
+        const val NEARBY_MAX = 12
         val HM10_SERVICE: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
         val HM10_CHAR: UUID = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
         val NUS_SERVICE: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")

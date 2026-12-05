@@ -23,7 +23,7 @@ const full: TelemetryMessage = {
   phone: { battery: 72, charging: false, batteryTempC: 38, thermal: "none" },
   net: { type: "LTE", signalDbm: -97, level: 3, operator: "O2 SK" },
   env: { lux: 1240, pressureHpa: 998 },
-  board: { ble: "connected", rssi: -60, profile: "hm10", motorMv: 10_200 },
+  board: { ble: "connected", rssi: -60, profile: "hm10", motorMv: 10_200, nearby: [] },
   media: { cam: "back", quality: "full", mic: false, rttMs: 90, bitrateKbps: 900, fps: 24, width: 1280, height: 720, lossPct: 6 },
   uptimeS: 3725,
 };

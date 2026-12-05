@@ -280,7 +280,7 @@ The whole screen is Kevin's face, mint with ink eyes and smile, as on the websit
 
 While the code is on screen, the phone asks every 5 seconds whether it was claimed. Once paired, it checks every 30 seconds, which is enough to notice a rename or a removal. If the signal channel cannot be joined, for example with no LTE at start-up, it retries after 1, 2, 4, 8, and then every 15 seconds.
 
-Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, VEXLE2, and Kevin. A board with its own serial-port ids is used if it has one characteristic to write and one to notify. The last board address is remembered. If neither search finds a board, the phone waits and starts over, so a board switched on later is still found. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board's own 400 ms stop is section 12.
+Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names HMSoft, BT05, MLT-BT05, JDY, VEXLE2, and Kevin. A board with its own serial-port ids is used if it has one characteristic to write and one to notify. The last board address is remembered. Searching never stops while no board is connected: windows filtered to the board services take turns with open windows that hear every device. Unknown devices are never joined on their own; Mission control lists everything the phone hears ("Bluetooth near Kevin", refreshed each second) and the operator can pick one to connect. Drive lines are `D <l> <r>` at 20 Hz. If the operator is quiet for 500 ms, or the call drops, the phone sends `S`. The board's own 400 ms stop is section 12.
 
 ## 12. Arduino Nano firmware
 

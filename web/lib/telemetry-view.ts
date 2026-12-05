@@ -119,7 +119,12 @@ export function telemetryGroups(
         board
           ? {
               label: "Motor board",
-              value: board.ble === "connected" ? "Connected" : board.ble === "scanning" ? "Searching" : "Off",
+              value:
+                board.ble === "connected"
+                  ? board.name ?? "Connected"
+                  : board.ble === "scanning"
+                    ? "Searching"
+                    : "Off",
               tone: board.ble === "connected" ? "ok" : "bad",
             }
           : ok("Motor board", DASH),
