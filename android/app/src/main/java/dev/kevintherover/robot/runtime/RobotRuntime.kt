@@ -93,7 +93,8 @@ class RobotRuntime(private val app: Application) {
     @Volatile private var linkLive = false
     @Volatile private var talking = false
     @Volatile private var scaredUntil = 0L
-    @Volatile private var boardLost = false
+    /** He looks worried for a moment when the board drops, then cheers up while it reconnects. */
+    @Volatile private var worriedUntil = 0L
     // Face inputs beyond the safety ones: a greeting, "Hear" on, a tired phone, a call
     // being set up.
     @Volatile private var helloUntil = 0L
@@ -371,6 +372,7 @@ class RobotRuntime(private val app: Application) {
         listening = false
         helloUntil = 0L
         callingUntil = 0L
+        worriedUntil = 0L
         synchronized(driveLock) { lastDriveAt = 0L }
         withContext(Dispatchers.Main) {
             board?.send(STOP_LINE)
@@ -479,8 +481,8 @@ class RobotRuntime(private val app: Application) {
 
     private fun onRobotEvent(kind: String) {
         if (kind == "bump" || kind == "flipped") scaredUntil = SystemClock.elapsedRealtime() + 2_000
-        if (kind == "ble_lost") boardLost = true
-        if (kind == "ble_ok") boardLost = false
+        if (kind == "ble_lost") worriedUntil = SystemClock.elapsedRealtime() + WORRIED_MS
+        if (kind == "ble_ok") worriedUntil = 0L
         call?.sendEvent(kind)
         refreshFace()
     }
@@ -516,7 +518,7 @@ class RobotRuntime(private val app: Application) {
                 talking = talking,
                 fallen = paired && fallen,
                 bumped = paired && now < scaredUntil,
-                boardLost = paired && boardLost,
+                boardLost = paired && now < worriedUntil,
                 greeting = now < helloUntil,
                 speed = drive?.let { (l, r) -> driveSpeed(l, r) } ?: 0,
                 listening = listening,
@@ -547,6 +549,7 @@ class RobotRuntime(private val app: Application) {
         const val STANDBY = "standby"
         const val AUTO_STANDBY_MS = 10 * 60_000L
         const val HELLO_MS = 1_600L
+        const val WORRIED_MS = 5_000L
         const val CALLING_MS = 20_000L
         const val PAIRING_POLL_MS = 5_000L
         const val PAIRED_POLL_MS = 30_000L

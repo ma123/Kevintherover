@@ -71,7 +71,8 @@ fun faceFor(expression: Expression): FaceSpec = when (expression) {
         eyeH = 0.3f, left = EyeStyle.Closed, right = EyeStyle.Closed,
         smile = 0.35f, mouthW = 0.45f, cheeks = 0.3f, blinks = false, snoozing = true,
     )
-    Expression.Bored -> FaceSpec(eyeH = 1.1f, smile = 0.2f, mouthW = 0.55f, cheeks = 0.35f, glances = true)
+    // Waiting, but content: open eyes, a small smile, looking around. Never sad.
+    Expression.Bored -> FaceSpec(eyeH = 1.5f, smile = 0.6f, mouthW = 0.7f, cheeks = 0.45f, glances = true)
     Expression.Searching -> FaceSpec(eyeW = 0.9f, eyeH = 1.35f, mouth = MouthStyle.Dots, cheeks = 0.4f)
     Expression.Happy -> FaceSpec(cheeks = 0.55f, glances = true)
     Expression.Hello -> FaceSpec(
