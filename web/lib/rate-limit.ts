@@ -21,3 +21,9 @@ export function createRateLimiter(limit: number, windowMs: number) {
 
 /** 5 waitlist posts per IP per 10 minutes. */
 export const allowWaitlist = createRateLimiter(5, 10 * 60 * 1000);
+
+/**
+ * 3 posts per address per day, from any IP. Each post makes Brevo email that address,
+ * so without this anyone could flood a stranger's inbox from many connections.
+ */
+export const allowWaitlistEmail = createRateLimiter(3, 24 * 60 * 60 * 1000);

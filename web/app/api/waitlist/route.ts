@@ -3,7 +3,7 @@ import { brevoConfigFromEnv, subscribeNewsletter } from "@/lib/brevo";
 import { requestContext, sendWaitlistAlert } from "@/lib/discord";
 import { normalizeEmail } from "@/lib/email";
 import { originAllowed } from "@/lib/origin";
-import { allowWaitlist } from "@/lib/rate-limit";
+import { allowWaitlist, allowWaitlistEmail } from "@/lib/rate-limit";
 import { newsletterRedirectUrl } from "@/lib/site";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { waitlistMessages, type WaitlistCode } from "@/lib/waitlist";
@@ -85,6 +85,10 @@ export async function POST(request: Request) {
   const email = normalizeEmail(submission.email);
   if (!email) {
     return respond(request, submission.asJson, 400, "invalid");
+  }
+
+  if (!allowWaitlistEmail(email.toLowerCase())) {
+    return respond(request, submission.asJson, 429, "slow");
   }
 
   const brevo = brevoConfigFromEnv(process.env, newsletterRedirectUrl());
