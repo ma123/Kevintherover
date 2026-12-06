@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { discordWebhookUrl, loginAlertMessage, requestContext, waitlistAlertMessage } from "./discord.ts";
+import { discordPayload, discordWebhookUrl, loginAlertMessage, requestContext, waitlistAlertMessage } from "./discord.ts";
 
 describe("discordWebhookUrl", () => {
   it("accepts a Discord webhook", () => {
@@ -60,5 +60,17 @@ describe("waitlistAlertMessage", () => {
   it("keeps the email inside its code span", () => {
     const line = waitlistAlertMessage({ outcome: "created", email: "x`@everyone`y@b.sk" }).split("\n")[1];
     assert.equal(line.split("`").length, 3);
+  });
+});
+
+describe("discordPayload", () => {
+  it("posts as Kevintherover, not the webhook's own name", () => {
+    const payload = discordPayload("hi");
+    assert.equal(payload.username, "Kevintherover");
+    assert.deepEqual(payload.allowed_mentions, { parse: [] });
+  });
+
+  it("stays under Discord's 2000 character limit", () => {
+    assert.equal(discordPayload("x".repeat(5000)).content.length, 2000);
   });
 });

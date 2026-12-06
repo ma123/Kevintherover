@@ -16,7 +16,13 @@ export type LoginAlert = {
   detail?: string | null;
 };
 
-const DISCORD_HOSTS = new Set(["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"]);
+/**
+ * The name Discord shows above each alert. Without it Discord falls back to the
+ * name the webhook was given in the channel settings (it showed "Evauta").
+ */
+export const DISCORD_SENDER = "Kevintherover";
+
+const DISCORD_HOSTS =new Set(["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"]);
 
 /** Accepts only a real Discord webhook URL, so a typo can't post sign-in data elsewhere. */
 export function discordWebhookUrl(value: string | undefined): string | null {
@@ -64,6 +70,16 @@ export function loginAlertMessage(alert: LoginAlert): string {
   return lines.join("\n");
 }
 
+export function discordPayload(content: string) {
+  return {
+    username: DISCORD_SENDER,
+    // Discord rejects a message over 2000 characters with a 400.
+    content: content.slice(0, 2000),
+    // An email like "@everyone" must not ping the whole server.
+    allowed_mentions: { parse: [] },
+  };
+}
+
 /** Never throws and gives up after 3 s: an alert must not break or slow the request. */
 async function postToDiscord(content: string, webhook: string | null): Promise<void> {
   if (!webhook) return;
@@ -71,11 +87,7 @@ async function postToDiscord(content: string, webhook: string | null): Promise<v
     const response = await fetch(webhook, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        content,
-        // An email like "@everyone" must not ping the whole server.
-        allowed_mentions: { parse: [] },
-      }),
+      body: JSON.stringify(discordPayload(content)),
       signal: AbortSignal.timeout(3000),
     });
     if (!response.ok) console.error("discord alert failed", response.status);
