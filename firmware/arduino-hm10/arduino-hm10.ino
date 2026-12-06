@@ -1,62 +1,25 @@
-// Kevin the Rover — motor board for an Arduino Nano (ATmega328P) and an HM-10.
-//
-// The phone sends one ASCII line at a time, at most 20 bytes, ending in '\n':
-//   D <left> <right>   each side -100..100, positive is forward
-//   S                  stop
-// This sketch answers once a second with:
-//   B <millivolts>     motor-pack voltage
-// If no complete command arrives for 400 ms, the motors coast.
-//
-// Wiring (Nano):
-//   D2  HM-10 TX. The module drives this at 3.3 V, which a Nano reads as high.
-//   D3  HM-10 RX, through a divider. The Nano is 5 V and the HM-10 RX pin is not.
-//       Nano D3 ---- 1 kΩ ----+---- HM-10 RX
-//                             |
-//                           2 kΩ
-//                             |
-//                            GND
-//       That is about 3.3 V when D3 is high. Share GND across the Nano, the
-//       HM-10, and the motor driver. Do not feed the motors from the Nano 5 V
-//       pin. Many HM-10 breakouts want 5 V on VCC and regulate on the board;
-//       use the Nano 3.3 V pin only when the breakout says so.
-//   Leave D0 and D1 for the USB serial. The HM-10 stays on SoftwareSerial at
-//   9600, which is the module's usual transparent-UART speed. Do not send AT
-//   commands from here. A stock module advertises as HMSoft on service FFE0,
-//   which is what the phone looks for.
-//
-//   L298N (MOTOR_DRIVER = DRIVER_L298N). Take the ENA and ENB jumpers off so
-//   these pins can PWM the enables:
-//     D5 ENA, D8 IN1, D9 IN2     left motor
-//     D6 ENB, D10 IN3, D11 IN4   right motor
-//   TB6612 (MOTOR_DRIVER = DRIVER_TB6612), same pins plus standby:
-//     D5 PWMA, D8 AIN1, D9 AIN2
-//     D6 PWMB, D10 BIN1, D11 BIN2
-//     D12 STBY, held high while the sketch runs
-//   If a wheel runs backward, swap that motor's two direction wires.
-//
-//   A0  midpoint of the pack divider. Defaults below (30 kΩ top, 10 kΩ bottom)
-//   read a pack up to about 16 V without taking A0 above 4 V. The top resistor
-//   goes to the pack positive, the bottom resistor goes to GND, A0 goes to the
-//   joint. Raise R_TOP before connecting a higher pack. Motor ground and Nano
-//   ground must be the same node or the reading is meaningless.
+// Kevin the Rover — motor board for an Arduino Nano (ATmega328P) and an HM-10
+// 2x L9110S modules, 4 independent channels (2 left motors, 2 right motors), 8 control pins.
 
 #include <SoftwareSerial.h>
 
-const int DRIVER_L298N = 0;
-const int DRIVER_TB6612 = 1;
-const int MOTOR_DRIVER = DRIVER_L298N;
+// HM-10 UART pins (keep D0/D1 free for USB)
+const int PIN_BLE_RX = 2;  // Nano receives from HM-10 TX (3.3 V logic is OK)
+const int PIN_BLE_TX = 4;  // Nano transmits to HM-10 RX via 1k / 2k voltage divider
 
-const int PIN_BLE_RX = 2;
-const int PIN_BLE_TX = 3;
+// L9110S #1 — Left side (2 separate channels)
+const int PIN_LF_A = 5;     // Left front motor, pin A (PWM)
+const int PIN_LF_B = 6;     // Left front motor, pin B
+const int PIN_LR_A = 3;     // Left rear motor, pin A (PWM)
+const int PIN_LR_B = 7;     // Left rear motor, pin B (digital)
 
-const int PIN_LEFT_PWM = 5;
-const int PIN_LEFT_A = 8;
-const int PIN_LEFT_B = 9;
-const int PIN_RIGHT_PWM = 6;
-const int PIN_RIGHT_A = 10;
-const int PIN_RIGHT_B = 11;
-const int PIN_STBY = 12;
+// L9110S #2 — Right side (2 separate channels)
+const int PIN_RF_A = 9;     // Right front motor, pin A (PWM)
+const int PIN_RF_B = 10;    // Right front motor, pin B
+const int PIN_RR_A = 11;    // Right rear motor, pin A (PWM)
+const int PIN_RR_B = 8;     // Right rear motor, pin B (digital)
 
+// Battery voltage divider on A0 (30k top to V+, 10k bottom to GND)
 const int PIN_BATTERY = A0;
 const long R_TOP = 30000L;
 const long R_BOTTOM = 10000L;
@@ -75,29 +38,37 @@ unsigned long lastCommandMs = 0;
 unsigned long lastBatteryMs = 0;
 bool coasting = true;
 
-void writeSide(int pwmPin, int pinA, int pinB, int speed) {
+// Single L9110S channel helper: speed in -100..100
+void writeMotor(int pinA, int pinB, int speed) {
   if (speed > 100) speed = 100;
   if (speed < -100) speed = -100;
+
   if (speed == 0) {
     digitalWrite(pinA, LOW);
     digitalWrite(pinB, LOW);
-    analogWrite(pwmPin, 0);
     return;
   }
+
+  // Only pin A needs PWM: forward is A=PWM, B=LOW; reverse holds B HIGH and inverts
+  // the PWM on A (L9110S: A=L,B=H drives backwards, A=H,B=H brakes). That is why the
+  // rear channels can use the plain digital pins D7 and D8 for B and still reverse
+  // smoothly. PWM on a digital B pin would only switch between stop and full speed.
   if (speed > 0) {
-    digitalWrite(pinA, HIGH);
+    int pwm = (int)((long)speed * 255L / 100L);
     digitalWrite(pinB, LOW);
+    analogWrite(pinA, pwm);
   } else {
-    digitalWrite(pinA, LOW);
+    int pwm = (int)((long)(-speed) * 255L / 100L);
     digitalWrite(pinB, HIGH);
-    speed = -speed;
+    analogWrite(pinA, 255 - pwm);
   }
-  analogWrite(pwmPin, (int)((long)speed * 255L / 100L));
 }
 
 void writeMotors(int left, int right) {
-  writeSide(PIN_LEFT_PWM, PIN_LEFT_A, PIN_LEFT_B, left);
-  writeSide(PIN_RIGHT_PWM, PIN_RIGHT_A, PIN_RIGHT_B, right);
+  writeMotor(PIN_LF_A, PIN_LF_B, left);
+  writeMotor(PIN_LR_A, PIN_LR_B, left);
+  writeMotor(PIN_RF_A, PIN_RF_B, right);
+  writeMotor(PIN_RR_A, PIN_RR_B, right);
   coasting = (left == 0 && right == 0);
 }
 
@@ -185,16 +156,16 @@ void sendBattery() {
 }
 
 void setup() {
-  pinMode(PIN_LEFT_PWM, OUTPUT);
-  pinMode(PIN_LEFT_A, OUTPUT);
-  pinMode(PIN_LEFT_B, OUTPUT);
-  pinMode(PIN_RIGHT_PWM, OUTPUT);
-  pinMode(PIN_RIGHT_A, OUTPUT);
-  pinMode(PIN_RIGHT_B, OUTPUT);
-  if (MOTOR_DRIVER == DRIVER_TB6612) {
-    pinMode(PIN_STBY, OUTPUT);
-    digitalWrite(PIN_STBY, HIGH);
-  }
+  pinMode(PIN_LF_A, OUTPUT);
+  pinMode(PIN_LF_B, OUTPUT);
+  pinMode(PIN_LR_A, OUTPUT);
+  pinMode(PIN_LR_B, OUTPUT);
+
+  pinMode(PIN_RF_A, OUTPUT);
+  pinMode(PIN_RF_B, OUTPUT);
+  pinMode(PIN_RR_A, OUTPUT);
+  pinMode(PIN_RR_B, OUTPUT);
+
   writeMotors(0, 0);
   ble.begin(9600);
   lastCommandMs = millis();

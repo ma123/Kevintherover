@@ -284,18 +284,22 @@ Bluetooth looks for HM-10 (`0000ffe0-…`) and Nordic UART, then for the names H
 
 ## 12. Arduino Nano firmware
 
-The sketch is `firmware/arduino-hm10/arduino-hm10.ino`. It targets a 5 V Nano (ATmega328P), an HM-10 at 9600 baud on SoftwareSerial, and an L298N. `MOTOR_DRIVER` at the top of the sketch switches the same pins to a TB6612 and holds D12 (STBY) high. Pins, the divider resistors, and the 5 V ADC reference are constants at the top.
+The sketch is `firmware/arduino-hm10/arduino-hm10.ino`. It targets a 5 V Nano (ATmega328P), an HM-10 at 9600 baud on SoftwareSerial, and two L9110S modules with four independent channels: two motors on the left, two on the right, each on its own channel. Pins, the divider resistors, and the 5 V ADC reference are constants at the top.
 
 | Nano | Connect |
 | --- | --- |
 | D2 | HM-10 TX (3.3 V straight in) |
-| D3 | HM-10 RX through 1 kΩ, with 2 kΩ from that joint to GND |
-| D5, D8, D9 | L298N ENA, IN1, IN2 (left). Remove the ENA jumper. |
-| D6, D10, D11 | L298N ENB, IN3, IN4 (right). Remove the ENB jumper. |
+| D4 | HM-10 RX through 1 kΩ, with 2 kΩ from that joint to GND |
+| D5, D6 | L9110S #1 A-IA, A-IB: left front motor |
+| D3, D7 | L9110S #1 B-IA, B-IB: left rear motor |
+| D9, D10 | L9110S #2 A-IA, A-IB: right front motor |
+| D11, D8 | L9110S #2 B-IA, B-IB: right rear motor |
 | A0 | Midpoint of the pack divider. Default 30 kΩ from the pack and 10 kΩ to GND, safe to about 16 V. |
-| GND | HM-10 GND and motor-driver GND |
+| GND | HM-10 GND and both L9110S GND |
 
-Power the motors from the pack, not from the Nano 5 V pin. D0 and D1 stay free for USB. A stock HM-10 advertises as HMSoft. Leave it in transparent mode. Do not send AT commands from the sketch.
+Every motor's first pin (IA) is a PWM pin; the second (IB) only switches. Forward is IA = PWM, IB = LOW; reverse holds IB HIGH and inverts the PWM on IA, so the rear motors on the plain digital pins D7 and D8 reverse as smoothly as the front ones. Both motors on a side always get the same speed.
+
+Power the L9110S modules from the pack (2.5–12 V), not from the Nano 5 V pin. On a single 3.7 V cell, run the Nano from a 5 V USB converter. D0 and D1 stay free for USB. A stock HM-10 advertises as HMSoft. Leave it in transparent mode. Do not send AT commands from the sketch.
 
 Positive `D` values drive a wheel forward. If one wheel runs backward, swap its two direction wires.
 
