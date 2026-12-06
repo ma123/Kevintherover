@@ -79,6 +79,10 @@ export function useDriveInput(handlers: DriveHandlers): void {
         return;
       }
       if (isTyping(event.target)) return;
+      // Cmd/Ctrl/Alt + a key is a shortcut (Cmd+S, Ctrl+D), not driving. On macOS the
+      // key's keyup never arrives while Cmd is held, so it would stay "pressed" and the
+      // robot would keep driving after the shortcut.
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
       const spaceOnControl = key === " " && isActivatable(event.target);
       if (!spaceOnControl && (key === " " || key.startsWith("arrow") || key in { w: 1, a: 1, s: 1, d: 1 })) {
@@ -100,6 +104,15 @@ export function useDriveInput(handlers: DriveHandlers): void {
 
     function onKeyUp(event: KeyboardEvent) {
       const key = event.key.toLowerCase();
+      if (key === "meta") {
+        // macOS drops the keyup of any key released while Cmd was down. Let go of all.
+        keys.forward = false;
+        keys.back = false;
+        keys.left = false;
+        keys.right = false;
+        keys.boost = false;
+        return;
+      }
       if (key === "shift") keys.boost = false;
       const field = KEY_FIELD[key as keyof typeof KEY_FIELD];
       if (field) keys[field] = false;

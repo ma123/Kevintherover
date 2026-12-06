@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Stick } from "@/lib/drive";
 
 /**
@@ -17,6 +17,21 @@ export function Joystick({
   const pad = useRef<HTMLDivElement>(null);
   const active = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  // The stick hides when the link drops, and a hidden stick never gets its pointerup.
+  // Without this reset the last position would survive, and the robot would drive off
+  // on its own the moment the link came back.
+  useEffect(() => {
+    if (!disabled) return;
+    active.current = null;
+    setKnob({ x: 0, y: 0 });
+    onChangeRef.current(null);
+  }, [disabled]);
+
+  // Same for leaving mission control with a thumb still on the stick.
+  useEffect(() => () => onChangeRef.current(null), []);
 
   function place(event: React.PointerEvent<HTMLDivElement>) {
     const rect = pad.current?.getBoundingClientRect();
@@ -57,6 +72,7 @@ export function Joystick({
       }}
       onPointerUp={release}
       onPointerCancel={release}
+      onLostPointerCapture={release}
     >
       <span
         className="absolute h-12 w-12 rounded-full border-2 border-ink bg-sun"
