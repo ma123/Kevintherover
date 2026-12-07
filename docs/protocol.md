@@ -88,13 +88,14 @@ Operator to phone:
 { "t": "cam", "facing": "back" }
 { "t": "quality", "level": "thumb" }
 { "t": "mic", "on": true }
+{ "t": "torch", "on": true }
 { "t": "ping", "ts": 1730000000000 }
 { "t": "board", "id": "AA:BB:CC:DD:EE:FF" }
 { "t": "board_search" }
 { "t": "board_release" }
 ```
 
-`l` and `r` are integers from -100 to 100. Drive is sent at 20 Hz while the wheels should be turning. `facing` is `"front"` or `"back"`. `level` is `"thumb"` or `"full"`. `mic` is the phone microphone, not the operator's push-to-talk. A `ping` is answered with `pong` carrying the same `ts`.
+`l` and `r` are integers from -100 to 100. Drive is sent at 20 Hz while the wheels should be turning. `facing` is `"front"` or `"back"`. `level` is `"thumb"` or `"full"`. `mic` is the phone microphone, not the operator's push-to-talk. `torch` is the back camera's flash, used as a lamp (the Light button, or L). A `ping` is answered with `pong` carrying the same `ts`.
 
 Phone to operator, telemetry about once a second:
 
@@ -106,9 +107,18 @@ Phone to operator, telemetry about once a second:
   "net": { "type": "LTE", "signalDbm": 0, "level": 0, "operator": "" },
   "env": { "lux": 0, "pressureHpa": 0 },
   "board": { "ble": "connected", "rssi": 0, "profile": "hm10", "motorMv": 0, "name": "HMSoft", "nearby": [] },
-  "media": { "cam": "back", "quality": "thumb", "mic": true, "rttMs": 0, "bitrateKbps": 0, "fps": 0, "width": 0, "height": 0, "lossPct": 0 },
+  "media": { "cam": "back", "quality": "thumb", "mic": true, "torch": false, "rttMs": 0, "bitrateKbps": 0, "fps": 0, "width": 0, "height": 0, "lossPct": 0 },
   "uptimeS": 0 }
 ```
+
+`media.torch` is left out by a phone whose back camera has no flash; mission control then shows "No light".
+
+Light:
+
+- The lamp is the back camera's flash, whichever camera is in the big picture.
+- While the back camera streams, the phone adds `FLASH_MODE_TORCH` to its running capture request (Android refuses `setTorchMode` for an open camera). A new capture session (size change, camera switch, the small picture waking) starts dark, so the phone lights it again on that session's first frame. While the back camera is closed, the phone uses `CameraManager.setTorchMode`.
+- The lamp goes out at the end of every call. Mission control sends `torch` again when a call it had lit comes back.
+- If the phone cannot light it, it reports `torch: false` and shows an error.
 
 Enums:
 

@@ -68,6 +68,8 @@ export function Simulator() {
   const [quality, setQuality] = useState<QualityLevel>("thumb");
   const [facing, setFacing] = useState<CameraFacing>("back");
   const [micOn, setMicOn] = useState(true);
+  const [torchOn, setTorchOn] = useState(false);
+  const torchRef = useRef(false);
   const [preview, setPreview] = useState<MediaStream | null>(null);
   const clientRef = useRef<ReturnType<typeof createSimulatorClient>>(null);
   const endpointRef = useRef<RobotEndpoint | null>(null);
@@ -199,6 +201,9 @@ export function Simulator() {
           micRef.current = command.on;
           setMicOn(command.on);
           endpoint.setMicEnabled(command.on);
+        } else if (command.t === "torch") {
+          torchRef.current = command.on;
+          setTorchOn(command.on);
         } else if (command.t === "ping") {
           endpoint.send({ t: "pong", ts: command.ts });
         }
@@ -313,6 +318,7 @@ export function Simulator() {
             cam: facingRef.current,
             quality: qualityRef.current,
             mic: micRef.current,
+            torch: torchRef.current,
             rttMs: stats.rttMs,
             bitrateKbps: stats.bitrateKbps,
             fps: stats.fps,
@@ -423,7 +429,7 @@ export function Simulator() {
                 </p>
               ) : null}
               <p className="mt-3 text-sm">
-                Camera {facing} · {quality} · mic {micOn ? "on" : "off"}
+                Camera {facing} · {quality} · mic {micOn ? "on" : "off"} · light {torchOn ? "on" : "off"}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

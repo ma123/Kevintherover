@@ -81,6 +81,8 @@ const hudTone: Record<Tone, string> = {
 const SPEED_KEY = "kevin.speedLimit";
 /** After this long without talking, the microphone is released, so the browser's mic light goes off. */
 const MIC_IDLE_MS = 15_000;
+/** How long the light switch shows what was asked before telemetry (about 1 Hz) has the say. */
+const LAMP_PENDING_MS = 2_500;
 
 function readSpeedLimit(): number {
   try {
@@ -111,6 +113,8 @@ export function MissionControl({
   const [wheels, setWheels] = useState<DriveCommandValue>({ l: 0, r: 0 });
   const [hear, setHear] = useState(false);
   const [facings, setFacings] = useState<Record<string, CameraFacing>>({});
+  /** The lamp each robot was last asked for, and when: shown until telemetry catches up. */
+  const [lamps, setLamps] = useState<Record<string, { on: boolean; at: number }>>({});
   const [talking, setTalking] = useState(false);
   const [talkError, setTalkError] = useState<string | null>(null);
   const [micTrack, setMicTrack] = useState<MediaStreamTrack | null>(null);
@@ -279,11 +283,16 @@ export function MissionControl({
 
   const talkRef = useRef(holdTalk);
   talkRef.current = holdTalk;
+  const lightRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     function typing(target: EventTarget | null) {
       return target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
     }
     function down(event: KeyboardEvent) {
+      if (!event.repeat && event.key.toLowerCase() === "l" && !typing(event.target)) {
+        lightRef.current();
+        return;
+      }
       if (event.repeat || event.key.toLowerCase() !== "t" || typing(event.target)) return;
       event.preventDefault();
       void talkRef.current(true);
@@ -354,6 +363,20 @@ export function MissionControl({
   const trail = selectedId ? (trails[selectedId] ?? []) : [];
   const drivenKm = trailMeters(trail, metersBetween) / 1000;
   const live = selectedSnap?.link === "live";
+
+  // Left out of telemetry by a phone without a flash.
+  const hasLight = telemetry?.media?.torch !== undefined;
+  const lampAsk = selectedId ? lamps[selectedId] : undefined;
+  const lightOn =
+    lampAsk && Date.now() - lampAsk.at < LAMP_PENDING_MS ? lampAsk.on : (telemetry?.media?.torch ?? false);
+
+  function toggleLight() {
+    if (!selectedId || !live || !hasLight) return;
+    const next = !lightOn;
+    setLamps((current) => ({ ...current, [selectedId]: { on: next, at: Date.now() } }));
+    fleet.setTorch(next);
+  }
+  lightRef.current = toggleLight;
 
   function setCamera(next: CameraFacing) {
     if (!selectedId) return;
@@ -872,7 +895,7 @@ export function MissionControl({
               </div>
 
               <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-                <div role="group" aria-label="Camera" className="flex border-2 border-ink">
+                <div role="group" aria-label="Camera" className="col-span-2 flex border-2 border-ink">
                   {(["back", "front"] as const).map((side) => (
                     <button
                       key={side}
@@ -902,6 +925,18 @@ export function MissionControl({
                   }`}
                 >
                   {hear ? "Sound on" : "Sound off"}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={lightOn}
+                  disabled={!live || !hasLight}
+                  title={live && !hasLight ? "This phone has no flash." : "The phone's flash, as a lamp (L)"}
+                  onClick={toggleLight}
+                  className={`min-h-11 border-2 border-ink px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                    lightOn ? "bg-sun" : "bg-white/60 hover:bg-sun/40"
+                  }`}
+                >
+                  {live && !hasLight ? "No light" : lightOn ? "Light on" : "Light off"}
                 </button>
                 <button
                   type="button"
@@ -999,6 +1034,9 @@ export function MissionControl({
               </span>
               <span>
                 <kbd>T</kbd> hold to talk
+              </span>
+              <span>
+                <kbd>L</kbd> light
               </span>
               <span>
                 <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom
