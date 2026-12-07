@@ -158,6 +158,13 @@ export default function PrivacyPage() {
           session. They are deleted when you sign out or the session expires.
         </p>
         <p>
+          If you send a guess in the &ldquo;Where will Kevin break down?&rdquo; game, the site
+          sets one cookie with a random number, so you can change your guess instead of
+          adding a second one. It holds nothing about you, is read only by that game, and
+          expires after a year. The guess is stored with that random number, not with your
+          address or IP.
+        </p>
+        <p>
           Videos in the timeline are embedded from YouTube in privacy-enhanced mode and load
           only when you press Play. From that moment YouTube (Google) handles the playback
           under its own privacy policy. Links to YouTube, TikTok, and Instagram take you to
