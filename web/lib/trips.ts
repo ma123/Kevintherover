@@ -84,6 +84,31 @@ export function missionPercent(meters: number): number {
   return Math.min(100, (meters / MISSION_M) * 100);
 }
 
+/** Under this, a trip is a stand-still: Kevin was awake but never really drove. */
+export const IDLE_TRIP_M = 5;
+
+export function isIdleTrip(trip: Pick<TripRow, "distance_m">): boolean {
+  return !(trip.distance_m >= IDLE_TRIP_M);
+}
+
+/** Sums for the trips table footer. */
+export function tripTotals(trips: Pick<TripRow, "distance_m" | "duration_s" | "moving_s">[]): {
+  count: number;
+  distanceM: number;
+  durationS: number;
+  movingS: number;
+} {
+  return trips.reduce(
+    (sum, trip) => ({
+      count: sum.count + 1,
+      distanceM: sum.distanceM + Math.max(0, trip.distance_m),
+      durationS: sum.durationS + Math.max(0, trip.duration_s),
+      movingS: sum.movingS + Math.max(0, trip.moving_s),
+    }),
+    { count: 0, distanceM: 0, durationS: 0, movingS: 0 },
+  );
+}
+
 export function bestDistance(trips: Pick<TripRow, "distance_m">[]): number {
   return trips.reduce((best, trip) => Math.max(best, trip.distance_m), 0);
 }

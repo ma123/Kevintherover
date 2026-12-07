@@ -19,7 +19,10 @@ const int PIN_RF_B = 10;    // Right front motor, pin B
 const int PIN_RR_A = 11;    // Right rear motor, pin A (PWM)
 const int PIN_RR_B = 8;     // Right rear motor, pin B (digital)
 
-// Battery voltage divider on A0 (30k top to V+, 10k bottom to GND)
+// Battery voltage divider on A0 (30k top to V+, 10k bottom to GND).
+// 0 until the divider is actually soldered in: an unconnected A0 floats and reads
+// a made-up voltage (it drifts from ~9 V down to ~6 V), so no `B` line is sent.
+#define BATTERY_DIVIDER_FITTED 0
 const int PIN_BATTERY = A0;
 const long R_TOP = 30000L;
 const long R_BOTTOM = 10000L;
@@ -214,8 +217,10 @@ void loop() {
   }
 
   unsigned long now = millis();
+#if BATTERY_DIVIDER_FITTED
   if (now - lastBatteryMs >= BATTERY_MS) {
     lastBatteryMs = now;
     sendBattery();
   }
+#endif
 }

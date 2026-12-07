@@ -11,12 +11,14 @@ import { RobotVideo } from "@/components/mission/RobotVideo";
 import { BoardPicker } from "@/components/mission/BoardPicker";
 import { TelemetryPanel } from "@/components/mission/TelemetryPanel";
 import { useDriveInput } from "@/hooks/useDriveInput";
+import { useStageZoom } from "@/hooks/useStageZoom";
 import { RELEASE_GAP_MS, type BoardPlan, type RobotBoards } from "@/lib/boards";
 import { useFleet } from "@/hooks/useFleet";
 import type { DriveCommandValue, Stick } from "@/lib/drive";
 import { formatWhen } from "@/lib/format";
 import { metersBetween } from "@/lib/sim-motion";
 import { MISSION_M, missionPercent } from "@/lib/trips";
+import { zoomLabel, zoomTransform } from "@/lib/zoom";
 import { eventCopy, type CameraFacing, type PowerCommand } from "@/lib/protocol";
 import type { ConnectionSnapshot, LinkState } from "@/lib/rtc/snapshot";
 import {
@@ -118,6 +120,8 @@ export function MissionControl({
   const [powerNote, setPowerNote] = useState<{ id: string; type: PowerCommand["type"] } | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
   const [showTools, setShowTools] = useState(false);
+  /** The stage fills the whole screen: for phones in landscape, and for anyone who wants it. */
+  const [immersive, setImmersive] = useState(false);
 
   const selected = robots.find((robot) => robot.id === selectedId) ?? null;
   const selectedSnap = selectedId ? snapshots.get(selectedId) : undefined;
@@ -357,6 +361,97 @@ export function MissionControl({
     fleet.setFacing(next);
   }
 
+  const zoom = useStageZoom(`${selectedId ?? ""}:${facing}`, Boolean(selectedSnap?.stream));
+  const zoomed = zoom.view.z > 1;
+
+  function enterImmersive() {
+    setImmersive(true);
+    // Real fullscreen hides the browser bars on phones. iPhones don't allow it for a page;
+    // there the fixed stage still covers everything but the status bar.
+    const root = document.documentElement;
+    if (!document.fullscreenElement && root.requestFullscreen) {
+      root
+        .requestFullscreen({ navigationUI: "hide" })
+        .then(() => {
+          const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+          return orientation.lock?.("landscape");
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  function leaveImmersive() {
+    setImmersive(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }
+
+  useEffect(() => {
+    if (!immersive) return;
+    function onFullscreen() {
+      if (!document.fullscreenElement) setImmersive(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      // Without real fullscreen, Escape still stops everything (useDriveInput) and also leaves.
+      if (event.key === "Escape" && !document.fullscreenElement) setImmersive(false);
+    }
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("fullscreenchange", onFullscreen);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [immersive]);
+
+  useEffect(() => {
+    if (!selectedSnap?.stream && immersive) leaveImmersive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSnap?.stream]);
+
+  const zoomButton =
+    "flex h-10 w-10 items-center justify-center border-2 border-ink bg-cream font-display text-lg font-semibold text-ink hover:bg-sun disabled:opacity-40";
+  const zoomControls = (vertical: boolean) => (
+    <div
+      role="group"
+      aria-label="Camera zoom"
+      className={`flex items-center gap-1.5 ${vertical ? "flex-col" : ""}`}
+    >
+      <button type="button" onClick={zoom.zoomIn} disabled={zoom.view.z >= 4} aria-label="Zoom in" title="Zoom in (+)" className={zoomButton}>
+        +
+      </button>
+      <button
+        type="button"
+        onClick={zoom.reset}
+        disabled={!zoomed}
+        aria-label={`Zoom ${zoomLabel(zoom.view.z)}. Reset to the whole picture`}
+        title="Whole picture (0, or double-click the video)"
+        className="min-w-10 border-2 border-ink bg-ink/80 px-1 py-0.5 text-center text-xs font-semibold tabular-nums text-cream disabled:opacity-100"
+      >
+        {zoomLabel(zoom.view.z)}
+      </button>
+      <button type="button" onClick={zoom.zoomOut} disabled={!zoomed} aria-label="Zoom out" title="Zoom out (-)" className={zoomButton}>
+        −
+      </button>
+      <button
+        type="button"
+        onClick={immersive ? leaveImmersive : enterImmersive}
+        aria-label={immersive ? "Leave full screen" : "Full screen"}
+        title={immersive ? "Leave full screen" : "Full screen"}
+        className={zoomButton}
+      >
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2">
+          {immersive ? (
+            <path d="M7 2v5H2M11 2v5h5M7 16v-5H2M11 16v-5h5" />
+          ) : (
+            <path d="M2 7V2h5M16 7V2h-5M2 11v5h5M16 11v5h-5" />
+          )}
+        </svg>
+      </button>
+    </div>
+  );
+
   const header = (
     <SiteHeader
       wide
@@ -479,7 +574,7 @@ export function MissionControl({
               className="inline-flex min-h-11 shrink-0 items-center gap-2.5 border-2 border-ink bg-cream px-3 hover:bg-sun/40"
             >
               <span className="text-left leading-tight">
-                <span className="block text-[11px] font-semibold uppercase tracking-[0.1em]">Best so far</span>
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.1em]">Best of the crossing</span>
                 <span className="font-display text-sm font-semibold tabular-nums">
                   {(bestDistanceM / 1000).toFixed(2)} / {(MISSION_M / 1000).toFixed(1)} km
                 </span>
@@ -566,15 +661,31 @@ export function MissionControl({
 
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
           <div className="min-w-0 space-y-3">
-            <section className="border-2 border-ink bg-cream" aria-label="Stage">
-              <div className="bg-ink">
-                {/* Capped by the window height, so the controls below stay on screen on wide monitors. */}
+            <section
+              className={immersive ? "fixed inset-0 z-50 flex flex-col bg-ink" : "border-2 border-ink bg-cream"}
+              aria-label="Stage"
+            >
+              <div className={immersive ? "flex min-h-0 flex-1 bg-ink" : "bg-ink"}>
+                {/* Capped by the window height, so the controls below stay on screen on wide monitors,
+                    but never below 20rem, or a phone in landscape would get a postage stamp. */}
                 <div
-                  className="relative mx-auto aspect-video w-full"
-                  style={{ maxWidth: "calc((100dvh - 20rem) * 16 / 9)" }}
+                  className={immersive ? "relative h-full w-full" : "relative mx-auto aspect-video w-full"}
+                  style={immersive ? undefined : { maxWidth: "max(20rem, calc((100dvh - 20rem) * 16 / 9))" }}
                 >
               {selectedSnap?.stream ? (
-                <RobotVideo stream={selectedSnap.stream} muted={!hear} className="h-full w-full object-cover" />
+                <div
+                  ref={zoom.layer}
+                  {...zoom.handlers}
+                  className={`absolute inset-0 overflow-hidden ${zoomed ? "cursor-grab active:cursor-grabbing" : ""}`}
+                  style={{ touchAction: immersive || zoomed ? "none" : "pan-y" }}
+                >
+                  <RobotVideo
+                    stream={selectedSnap.stream}
+                    muted={!hear}
+                    className={`h-full w-full ${immersive ? "object-contain" : "object-cover"}`}
+                    style={{ transform: zoomTransform(zoom.view), transformOrigin: "center" }}
+                  />
+                </div>
               ) : selected && selectedSnap?.link === "busy" ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center text-cream">
                   <p>
@@ -670,11 +781,29 @@ export function MissionControl({
                       {telemetry?.gps ? kmh(telemetry.gps.speed) : "0.0"}
                     </span>{" "}
                     km/h
-                    <span className="block text-xs">
+                    <span className="hidden text-xs sm:block">
                       {drivenKm.toFixed(2)} km this drive · {facing} camera
                     </span>
                   </div>
                 </>
+              ) : null}
+
+              {selectedSnap?.stream ? (
+                <div
+                  className={`absolute left-3 top-1/2 -translate-y-1/2 ${immersive ? "flex" : "hidden sm:flex"}`}
+                >
+                  {zoomControls(true)}
+                </div>
+              ) : null}
+
+              {immersive ? (
+                <button
+                  type="button"
+                  onClick={stopAll}
+                  className="absolute bottom-3 left-1/2 min-h-12 -translate-x-1/2 border-2 border-ink bg-[#9f1d1d] px-5 font-display text-sm font-semibold tracking-wide text-cream"
+                >
+                  {stopNote ?? "STOP ALL"}
+                </button>
               ) : null}
 
               {talking ? (
@@ -689,14 +818,23 @@ export function MissionControl({
                 </div>
               </div>
 
+            {selectedSnap?.stream && !immersive ? (
+              <div className="flex items-center justify-between gap-2 border-t-2 border-ink bg-ink px-3 py-2 sm:hidden">
+                <span className="text-xs text-cream/80">Pinch or use the buttons to zoom</span>
+                {zoomControls(false)}
+              </div>
+            ) : null}
+
             {notice ? (
               <p className="border-t-2 border-ink bg-sun px-4 py-2" role="status">
                 {notice}
               </p>
             ) : null}
 
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t-2 border-ink px-4 py-3">
-              <div className="min-w-40" aria-label={`Wheels: left ${wheels.l}, right ${wheels.r}`}>
+            <div
+              className={`flex-wrap items-center gap-x-6 gap-y-3 border-t-2 border-ink px-4 py-3 ${immersive ? "hidden" : "flex"}`}
+            >
+              <div className="hidden min-w-40 sm:block" aria-label={`Wheels: left ${wheels.l}, right ${wheels.r}`}>
                 <p className="text-xs font-semibold uppercase tracking-[0.1em]">Wheels</p>
                 {(["l", "r"] as const).map((side) => {
                   const value = wheels[side];
@@ -733,7 +871,7 @@ export function MissionControl({
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
                 <div role="group" aria-label="Camera" className="flex border-2 border-ink">
                   {(["back", "front"] as const).map((side) => (
                     <button
@@ -742,7 +880,7 @@ export function MissionControl({
                       aria-pressed={facing === side}
                       disabled={!live}
                       onClick={() => setCamera(side)}
-                      className={`min-h-11 px-3 text-sm font-semibold first:border-r-2 first:border-ink disabled:cursor-not-allowed disabled:opacity-40 ${
+                      className={`min-h-11 flex-1 px-3 text-sm font-semibold first:border-r-2 first:border-ink disabled:cursor-not-allowed disabled:opacity-40 ${
                         facing === side ? "bg-ink text-cream" : "bg-white/60 hover:bg-sun/40"
                       }`}
                     >
@@ -769,7 +907,7 @@ export function MissionControl({
                   type="button"
                   aria-pressed={talking}
                   disabled={!live}
-                  className={`min-h-12 select-none border-2 border-ink px-5 font-display text-base font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                  className={`col-span-2 min-h-14 touch-none select-none border-2 border-ink px-5 font-display text-base font-semibold disabled:cursor-not-allowed sm:min-h-12 disabled:opacity-40 ${
                     talking ? "bg-rust" : "bg-sun hover:bg-[#e8b43c]"
                   }`}
                   onContextMenu={(event) => event.preventDefault()}
@@ -792,7 +930,9 @@ export function MissionControl({
               </div>
             </div>
 
-              <div className="flex flex-wrap items-center gap-2 border-t-2 border-ink px-4 py-2.5">
+              <div
+                className={`flex-wrap items-center gap-2 border-t-2 border-ink px-4 py-2.5 ${immersive ? "hidden" : "flex"}`}
+              >
                 {selected && selectedSnap && (selectedSnap.online || selectedSnap.standby) ? (
                   <div className="flex flex-wrap items-center gap-2" aria-label="Power">
                     <span className="mr-1 text-xs font-semibold uppercase tracking-[0.1em]">Mission</span>
@@ -860,6 +1000,9 @@ export function MissionControl({
               <span>
                 <kbd>T</kbd> hold to talk
               </span>
+              <span>
+                <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom
+              </span>
               <span className="text-ink/75">Gamepad: stick drives, A stops</span>
                 </div>
                 {selected ? (
@@ -875,7 +1018,7 @@ export function MissionControl({
                 ) : null}
               </div>
 
-              {selected && showTools ? (
+              {selected && showTools && !immersive ? (
                 <div id="robot-tools" className="border-t-2 border-ink px-4 pb-4">
                   <RobotTools id={selected.id} name={selected.name} />
                 </div>
