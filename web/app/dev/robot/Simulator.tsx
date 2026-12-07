@@ -21,6 +21,39 @@ import { createSimulatorClient } from "@/lib/supabase/simulator";
 
 type Status = "booting" | "config" | "error" | "code" | "paired";
 
+/** Pretend motor boards. Simulator tabs in one browser share them, so two robots can trade. */
+const SIM_BOARDS = [
+  { id: "5C:F3:70:00:00:0A", name: "HMSoft", rssi: -52 },
+  { id: "5C:F3:70:00:00:0B", name: "HMSoft", rssi: -67 },
+  { id: "5C:F3:70:00:00:0C", name: "VEXLE2", rssi: -81 },
+] as const;
+const SIM_OWNERS_KEY = "kevin.sim.boards";
+
+function simOwners(): Record<string, string> {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(SIM_OWNERS_KEY) ?? "{}");
+    return typeof value === "object" && value !== null ? (value as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** robotId takes boardId and lets go of whatever it held; a null boardId only lets go. */
+function setSimOwner(boardId: string | null, robotId: string) {
+  const owners = simOwners();
+  for (const [id, owner] of Object.entries(owners)) if (owner === robotId) delete owners[id];
+  if (boardId) owners[boardId] = robotId;
+  try {
+    window.localStorage.setItem(SIM_OWNERS_KEY, JSON.stringify(owners));
+  } catch {
+    // Storage off: the pretend board still works in this tab.
+  }
+}
+
+function heldBy(robotId: string): string | null {
+  return Object.entries(simOwners()).find(([, owner]) => owner === robotId)?.[0] ?? null;
+}
+
 function headingOf(value: number): number {
   return ((value % 360) + 360) % 360;
 }
@@ -45,6 +78,7 @@ export function Simulator() {
   const qualityRef = useRef<QualityLevel>("thumb");
   const micRef = useRef(true);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const boardRef = useRef({ manual: false, searchUntil: 0 });
   const switchRef = useRef<(facing: CameraFacing) => Promise<void>>(async () => undefined);
 
   useEffect(() => {
@@ -103,6 +137,7 @@ export function Simulator() {
   useEffect(() => {
     const supabase = clientRef.current;
     if (status !== "paired" || !robotId || !supabase) return;
+    const id = robotId;
     let stopped = false;
     const endpoint = new RobotEndpoint({
       signaling: openRobotChannel(supabase, robotId, {
@@ -131,6 +166,23 @@ export function Simulator() {
       },
       onCommand: (command: OperatorCommand) => {
         if (stopped) return;
+        if (command.t === "board") {
+          const owner = simOwners()[command.id];
+          if (owner && owner !== id) return;
+          setSimOwner(command.id, id);
+          boardRef.current = { manual: false, searchUntil: 0 };
+          return;
+        }
+        if (command.t === "board_search") {
+          boardRef.current = { ...boardRef.current, searchUntil: Date.now() + 40_000 };
+          return;
+        }
+        if (command.t === "board_release") {
+          setSimOwner(null, id);
+          motorsRef.current = { l: 0, r: 0 };
+          boardRef.current = { manual: true, searchUntil: 0 };
+          return;
+        }
         if (command.t === "drive") {
           lastDrive.current = Date.now();
           motorsRef.current = { l: command.l, r: command.r };
@@ -178,6 +230,34 @@ export function Simulator() {
         setMotors({ l: 0, r: 0, watchdog: true });
       }
     }, 100);
+
+    function simBoard() {
+      let held = heldBy(id);
+      const owners = simOwners();
+      const free = SIM_BOARDS.filter((board) => !owners[board.id]);
+      // Like the phone: a robot that wasn't released joins a free board on its own.
+      if (!held && !boardRef.current.manual && free[0]) {
+        setSimOwner(free[0].id, id);
+        held = free[0].id;
+      }
+      const searching = Date.now() < boardRef.current.searchUntil;
+      const nearby = free
+        .filter((board) => board.id !== held)
+        .map((board) => ({ ...board, known: !held && !boardRef.current.manual }));
+      const board = SIM_BOARDS.find((item) => item.id === held);
+      if (board) {
+        return {
+          ble: "connected" as const,
+          rssi: board.rssi,
+          profile: "hm10" as const,
+          motorMv: 7600,
+          name: board.name,
+          id: board.id,
+          nearby: searching ? nearby : [],
+        };
+      }
+      return { ble: "scanning" as const, rssi: 0, profile: "hm10" as const, motorMv: 0, manual: boardRef.current.manual, nearby };
+    }
 
     const startedAt = Date.now();
     let pose: SimPose = { ...SIM_START };
@@ -228,7 +308,7 @@ export function Simulator() {
           phone: { battery, charging, batteryTempC: 31, thermal: "none" },
           net: { type: "WIFI", signalDbm: -48, level: 4, operator: "simulator" },
           env: { lux: 12000, pressureHpa: 1012 },
-          board: { ble: "connected", rssi: -61, profile: "hm10", motorMv: 7600, nearby: [] },
+          board: simBoard(),
           media: {
             cam: facingRef.current,
             quality: qualityRef.current,

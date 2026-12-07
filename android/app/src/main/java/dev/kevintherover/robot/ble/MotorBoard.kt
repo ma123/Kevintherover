@@ -39,11 +39,19 @@ data class BoardSnapshot(
     val profile: String = "hm10",
     val motorMv: Int = 0,
     val name: String? = null,
-    /** Devices heard while no board is connected, strongest first. */
+    /** The connected board's Bluetooth address. */
+    val id: String? = null,
+    /** The operator released the board: the phone waits for a pick instead of joining one on its own. */
+    val manual: Boolean = false,
+    /** Devices heard while no board is connected, or while the operator looks for another one. */
     val nearby: List<NearbyDevice> = emptyList(),
 )
 
-/** known: a board the phone connects to on its own (HM-10, Nordic UART, a known name, or the last board). */
+/**
+ * known: a board the phone connects to on its own. With a remembered board that is only the
+ * remembered one, so two robots side by side never take each other's board. Without one, any
+ * HM-10, Nordic UART, or known name. After the operator released the board, nothing.
+ */
 data class NearbyDevice(val id: String, val name: String?, val rssi: Int, val known: Boolean)
 
 private data class Heard(val device: NearbyDevice, val at: Long)
@@ -74,6 +82,8 @@ class MotorBoard(context: Context) {
     private var activeScan: ScanCallback? = null
     /** The operator's last pick, so a device without a serial port can be reported. */
     private var picked: String? = null
+    /** While connected, keep listening until this time so the operator can pick another board. */
+    private var searchUntil = 0L
 
     @Volatile
     var snapshot = BoardSnapshot()
@@ -128,6 +138,7 @@ class MotorBoard(context: Context) {
             val device = runCatching { adapter()?.getRemoteDevice(address) }.getOrNull() ?: return@post
             Log.i(TAG, "operator picked $address")
             picked = address
+            searchUntil = 0L
             stopScan()
             attempt = 0
             connect(device)
@@ -139,6 +150,41 @@ class MotorBoard(context: Context) {
                     scan(byName = true)
                 }
             }, PICK_TIMEOUT_MS)
+        }
+    }
+
+    /**
+     * The operator wants to see what else is near while a board is connected. The open scan
+     * runs for a while without joining anything; the current board keeps driving.
+     */
+    fun search() {
+        if (!started) return
+        handler.post {
+            searchUntil = android.os.SystemClock.elapsedRealtime() + SEARCH_MS
+            if (snapshot.ble == "connected" && activeScan == null) scan(byName = true)
+        }
+    }
+
+    /**
+     * Let go of the board and forget it, so another robot can take it. The phone keeps
+     * listening and waits for the operator to pick a board.
+     */
+    fun release() {
+        if (!started) return
+        handler.post {
+            Log.i(TAG, "operator released the board")
+            latest = null
+            picked = null
+            searchUntil = 0L
+            everConnected = false
+            lost = false
+            prefs.edit().remove(MAC).putBoolean(MANUAL, true).apply()
+            stopScan()
+            connectGeneration += 1
+            closeGatt()
+            heard.clear()
+            snapshot = snapshot.copy(name = null, motorMv = 0, rssi = 0, manual = true, nearby = emptyList())
+            if (adapter()?.isEnabled == true) scan(byName = true) else publish("off")
         }
     }
 
@@ -155,8 +201,11 @@ class MotorBoard(context: Context) {
             return
         }
         publish("scanning")
+        snapshot = snapshot.copy(manual = prefs.getBoolean(MANUAL, false))
         val mac = prefs.getString(MAC, null)
-        if (mac != null) {
+        if (snapshot.manual) {
+            scan(byName = true)
+        } else if (mac != null) {
             val device = runCatching { adapter.getRemoteDevice(mac) }.getOrNull()
             if (device == null) {
                 prefs.edit().remove(MAC).apply()
@@ -186,7 +235,8 @@ class MotorBoard(context: Context) {
     private fun scan(byName: Boolean) {
         val scanner = adapter()?.bluetoothLeScanner ?: return publish("off")
         stopScan()
-        publish("scanning")
+        val searching = snapshot.ble == "connected"
+        if (!searching) publish("scanning")
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         val filters = if (byName) {
             emptyList()
@@ -206,10 +256,16 @@ class MotorBoard(context: Context) {
                         ?: result.scanRecord?.deviceName
                     val services = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid }
                     val address = result.device.address
-                    val known = !byName || HM10_SERVICE in services || NUS_SERVICE in services ||
-                        knownName(name) || address == prefs.getString(MAC, null)
+                    val remembered = prefs.getString(MAC, null)
+                    val known = when {
+                        address == remembered -> true
+                        prefs.getBoolean(MANUAL, false) || remembered != null -> false
+                        else -> !byName || HM10_SERVICE in services || NUS_SERVICE in services || knownName(name)
+                    }
+                    if (address == snapshot.id) return@post
                     remember(NearbyDevice(address, name?.take(40), result.rssi, known))
-                    if (!known) return@post
+                    // While connected the scan only fills the operator's list; it never switches boards.
+                    if (!known || snapshot.ble == "connected") return@post
                     stopScan()
                     connect(result.device)
                 }
@@ -231,7 +287,18 @@ class MotorBoard(context: Context) {
         handler.postDelayed({
             if (!started || generation != scanGeneration) return@postDelayed
             stopScan()
-            if (snapshot.ble == "connected") return@postDelayed
+            if (snapshot.ble == "connected") {
+                if (android.os.SystemClock.elapsedRealtime() < searchUntil) {
+                    val paused = scanGeneration
+                    handler.postDelayed({
+                        if (started && paused == scanGeneration && snapshot.ble == "connected") scan(byName = true)
+                    }, SCAN_PAUSE_MS)
+                } else {
+                    heard.clear()
+                    snapshot = snapshot.copy(nearby = emptyList())
+                }
+                return@postDelayed
+            }
             // Keep listening: the operator's list stays fresh and a board switched on
             // later is still found. A short pause keeps Android's scan limit happy.
             // A pick or a connect in the pause bumps the generation and cancels this.
@@ -309,16 +376,20 @@ class MotorBoard(context: Context) {
                     return@post
                 }
                 this@MotorBoard.picked = null
+                searchUntil = 0L
+                stopScan()
                 writeChar = picked.write
                 writeType = writeTypeFor(picked.write)
                 heard.clear()
                 snapshot = snapshot.copy(
                     profile = picked.name,
                     name = runCatching { gatt.device.name }.getOrNull()?.take(40),
+                    id = address,
+                    manual = false,
                     nearby = emptyList(),
                 )
                 enableNotify(gatt, picked.notify)
-                prefs.edit().putString(MAC, gatt.device.address).apply()
+                prefs.edit().putString(MAC, address).remove(MANUAL).apply()
                 attempt = 0
                 everConnected = true
                 publish("connected")
@@ -481,7 +552,7 @@ class MotorBoard(context: Context) {
     }
 
     private fun publish(ble: String) {
-        snapshot = snapshot.copy(ble = ble)
+        snapshot = if (ble == "connected") snapshot.copy(ble = ble) else snapshot.copy(ble = ble, id = null)
     }
 
     private fun adapter(): BluetoothAdapter? =
@@ -510,6 +581,9 @@ class MotorBoard(context: Context) {
         const val TAG = "Kevin"
         const val PREFS = "kevin-board"
         const val MAC = "mac"
+        const val MANUAL = "manual"
+        /** How long the operator's "find another board" keeps the open scan going. */
+        const val SEARCH_MS = 40_000L
         const val SCAN_WINDOW_MS = 8_000L
         const val SCAN_PAUSE_MS = 1_500L
         const val PICK_TIMEOUT_MS = 12_000L

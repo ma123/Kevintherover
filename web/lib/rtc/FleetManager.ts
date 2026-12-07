@@ -81,6 +81,14 @@ export class FleetManager {
     return this.connections.get(robotId)?.connectBoard(deviceId) ?? false;
   }
 
+  searchBoards(robotId: string): boolean {
+    return this.connections.get(robotId)?.searchBoards() ?? false;
+  }
+
+  releaseBoard(robotId: string): boolean {
+    return this.connections.get(robotId)?.releaseBoard() ?? false;
+  }
+
   takeOver(id: string): void {
     this.connections.get(id)?.takeOver();
   }

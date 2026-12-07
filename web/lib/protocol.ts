@@ -82,6 +82,10 @@ export type MicCommand = { t: "mic"; on: boolean };
 export type PingCommand = { t: "ping"; ts: number };
 /** Connect the phone to this Bluetooth device, picked from its nearby list. */
 export type BoardCommand = { t: "board"; id: string };
+/** Keep the board, but list what else is near for a while, so the operator can switch. */
+export type BoardSearchCommand = { t: "board_search" };
+/** Let go of the board and forget it, so another robot can take it. */
+export type BoardReleaseCommand = { t: "board_release" };
 
 export type OperatorCommand =
   | DriveCommand
@@ -90,7 +94,9 @@ export type OperatorCommand =
   | QualityCommand
   | MicCommand
   | PingCommand
-  | BoardCommand;
+  | BoardCommand
+  | BoardSearchCommand
+  | BoardReleaseCommand;
 
 export type GpsFix = {
   lat: number;
@@ -134,7 +140,11 @@ export type BoardSample = {
   motorMv: number;
   /** The connected board's name, if it advertises one. */
   name?: string;
-  /** Devices in range while no board is connected, strongest first. */
+  /** The connected board's Bluetooth address. Older phones leave it out. */
+  id?: string;
+  /** The operator released the board; the phone waits for a pick instead of joining one. */
+  manual?: boolean;
+  /** Devices in range while no board is connected or while searching, strongest first. */
   nearby: NearbyBoard[];
 };
 
@@ -285,6 +295,12 @@ export function parseOperatorCommand(value: unknown): OperatorCommand | null {
     const ts = num(value.ts);
     return ts === null ? null : { t: "ping", ts };
   }
+  if (value.t === "board") {
+    const id = typeof value.id === "string" ? value.id.toUpperCase() : null;
+    return id && BLE_ADDRESS.test(id) ? { t: "board", id } : null;
+  }
+  if (value.t === "board_search") return { t: "board_search" };
+  if (value.t === "board_release") return { t: "board_release" };
   return null;
 }
 
@@ -372,7 +388,11 @@ function boardOf(value: unknown): BoardSample | undefined {
         return [{ id: item.id, name: itemName, rssi: itemRssi, known: item.known === true }];
       }).slice(0, 20)
     : [];
-  return name ? { ble, rssi, profile, motorMv, name, nearby } : { ble, rssi, profile, motorMv, nearby };
+  const sample: BoardSample = { ble, rssi, profile, motorMv, nearby };
+  if (name) sample.name = name;
+  if (ble === "connected" && typeof value.id === "string" && BLE_ADDRESS.test(value.id)) sample.id = value.id;
+  if (value.manual === true) sample.manual = true;
+  return sample;
 }
 
 /** A Bluetooth address as Android reports it. */

@@ -80,6 +80,10 @@ describe("parseOperatorCommand", () => {
       level: "thumb",
     });
     assert.equal(parseOperatorCommand({ t: "cam", facing: "side" }), null);
+    assert.deepEqual(parseOperatorCommand({ t: "board", id: "aa:bb:cc:dd:ee:0f" }), { t: "board", id: "AA:BB:CC:DD:EE:0F" });
+    assert.equal(parseOperatorCommand({ t: "board", id: "nope" }), null);
+    assert.deepEqual(parseOperatorCommand({ t: "board_search" }), { t: "board_search" });
+    assert.deepEqual(parseOperatorCommand({ t: "board_release" }), { t: "board_release" });
     assert.equal(clampDrive(Number.NaN), 0);
   });
 });
@@ -128,6 +132,25 @@ describe("parseRobotMessage", () => {
       parseRobotMessage({ t: "telemetry", ts: 1, uptimeS: 1, board: { ble: "connected", rssi: -60, profile: "uart", motorMv: 3900, name: "VEXLE2" } })?.t,
       "telemetry",
     );
+  });
+
+  it("reads the connected board's address and the released flag", () => {
+    const message = parseRobotMessage({
+      t: "telemetry",
+      ts: 1,
+      board: { ble: "connected", rssi: -60, profile: "hm10", motorMv: 7400, name: "HMSoft", id: "AA:BB:CC:DD:EE:0F", nearby: [] },
+    });
+    if (message?.t !== "telemetry") return assert.fail("not telemetry");
+    assert.equal(message.board?.id, "AA:BB:CC:DD:EE:0F");
+    assert.equal(message.board?.manual, undefined);
+    const released = parseRobotMessage({
+      t: "telemetry",
+      ts: 1,
+      board: { ble: "scanning", rssi: 0, profile: "hm10", motorMv: 0, id: "AA:BB:CC:DD:EE:0F", manual: true, nearby: [] },
+    });
+    if (released?.t !== "telemetry") return assert.fail("not telemetry");
+    assert.equal(released.board?.id, undefined, "no address without a connection");
+    assert.equal(released.board?.manual, true);
   });
 
   it("reads the unusable-device event", () => {
