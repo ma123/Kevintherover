@@ -16,9 +16,9 @@ import {
   type TripRow,
 } from "@/lib/trips";
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="border border-ink bg-white/60 px-2.5 py-1.5">
+    <div className="border border-ink bg-white/60 px-2.5 py-1.5" title={hint}>
       <dt className="text-xs text-ink/80">{label}</dt>
       <dd className="font-display text-sm font-semibold tabular-nums">{value}</dd>
     </div>
@@ -60,21 +60,31 @@ export function TripDetail({ trip, points, truncated }: { trip: TripRow; points:
             </p>
           ) : null}
         </section>
-        <div className="grid gap-3 xl:grid-cols-2">
-          <TripChart title="Speed" unit="km/h" series={speed} format={(v) => v.toFixed(1)} drops={dropTimes} floorAtZero />
-          <TripChart title="Motor pack" unit="V" series={motor} format={(v) => v.toFixed(2)} drops={dropTimes} />
+        <div className={`grid gap-3 ${motor.length ? "xl:grid-cols-2" : ""}`}>
+          <TripChart title="GPS speed" unit="km/h" series={speed} format={(v) => v.toFixed(1)} drops={dropTimes} floorAtZero />
+          {motor.length ? (
+            <TripChart title="Motor pack" unit="V" series={motor} format={(v) => v.toFixed(2)} drops={dropTimes} />
+          ) : null}
         </div>
       </div>
       <aside className="space-y-3">
         <section className="space-y-3 border-2 border-ink bg-cream p-3" aria-label="Summary">
-          <MissionProgress meters={trip.distance_m} label="This trip" />
+          <MissionProgress meters={trip.distance_m} label="This trip · of the 3.9 km crossing" />
           <dl className="grid grid-cols-2 gap-1.5">
             <Stat label="Distance" value={km(trip.distance_m)} />
             <Stat label="Duration" value={duration(trip.duration_s)} />
             <Stat label="Moving" value={duration(trip.moving_s)} />
-            <Stat label="Avg speed" value={kmhFromMps(trip.avg_speed_mps)} />
-            <Stat label="Max speed" value={kmhFromMps(trip.max_speed_mps)} />
-            <Stat label="Lowest pack" value={volts(trip.min_motor_mv)} />
+            <Stat
+              label="Avg moving speed"
+              value={kmhFromMps(trip.avg_speed_mps)}
+              hint="Distance over the time Kevin was actually moving, so stops don't drag it down."
+            />
+            <Stat
+              label="Top speed"
+              value={kmhFromMps(trip.max_speed_mps)}
+              hint="Fastest stretch of the route. Single GPS readings in the chart can spike higher."
+            />
+            <Stat label="Lowest pack" value={trip.min_motor_mv === null ? "Not measured" : volts(trip.min_motor_mv)} />
             <Stat label="Lowest phone" value={lowestPhone === null ? "–" : `${lowestPhone}%`} />
             <Stat label="Link drops" value={String(trip.link_drops)} />
           </dl>

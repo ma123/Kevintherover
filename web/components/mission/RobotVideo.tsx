@@ -6,10 +6,12 @@ export function RobotVideo({
   stream,
   muted,
   className,
+  style,
 }: {
   stream: MediaStream | null;
   muted: boolean;
   className?: string;
+  style?: React.CSSProperties;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
 
@@ -28,6 +30,7 @@ export function RobotVideo({
       playsInline
       muted={muted}
       className={className}
+      style={style}
     />
   );
 }

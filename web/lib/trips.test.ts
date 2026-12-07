@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   bestDistance,
+  isIdleTrip,
+  tripTotals,
   duration,
   km,
   kmhFromMps,
@@ -84,5 +86,20 @@ describe("trips", () => {
     assert.throws(() => normalizeNote("bad\u0007bell"));
     assert.equal(normalizeTripId(" D1111111-1111-4111-8111-111111111111 "), "d1111111-1111-4111-8111-111111111111");
     assert.equal(normalizeTripId("nope"), null);
+  });
+});
+
+describe("trip totals", () => {
+  it("adds up distance and time, and spots stand-still trips", () => {
+    const trips = [
+      { distance_m: 20, duration_s: 245, moving_s: 19 },
+      { distance_m: 0, duration_s: 249, moving_s: 0 },
+    ];
+    assert.deepEqual(tripTotals(trips), { count: 2, distanceM: 20, durationS: 494, movingS: 19 });
+    assert.deepEqual(tripTotals([]), { count: 0, distanceM: 0, durationS: 0, movingS: 0 });
+    assert.equal(isIdleTrip({ distance_m: 0 }), true);
+    assert.equal(isIdleTrip({ distance_m: 4.9 }), true);
+    assert.equal(isIdleTrip({ distance_m: 20 }), false);
+    assert.equal(isIdleTrip({ distance_m: Number.NaN }), true);
   });
 });

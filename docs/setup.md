@@ -298,7 +298,7 @@ The sketch is `firmware/arduino-hm10/arduino-hm10.ino`. It targets a 5 V Nano (A
 | D3, D7 | L9110S #1 B-IA, B-IB: left rear motor |
 | D9, D10 | L9110S #2 A-IA, A-IB: right front motor |
 | D11, D8 | L9110S #2 B-IA, B-IB: right rear motor |
-| A0 | Midpoint of the pack divider. Default 30 kΩ from the pack and 10 kΩ to GND, safe to about 16 V. |
+| A0 | Midpoint of the pack divider. Default 30 kΩ from the pack and 10 kΩ to GND, safe to about 16 V. Set `BATTERY_DIVIDER_FITTED` to 1 in the sketch once it is wired; with 0 the board sends no `B` lines and the site shows the pack as unknown. |
 | GND | HM-10 GND and both L9110S GND |
 
 Every motor's first pin (IA) is a PWM pin; the second (IB) only switches. Forward is IA = PWM, IB = LOW; reverse holds IB HIGH and inverts the PWM on IA, so the rear motors on the plain digital pins D7 and D8 reverse as smoothly as the front ones. Both motors on a side always get the same speed.
@@ -314,7 +314,7 @@ arduino-cli compile --fqbn arduino:avr:nano firmware/arduino-hm10
 arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm10
 ```
 
-The second one is the old bootloader. Upload with `arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm10`, using the port the Nano actually enumerates. With no `D` or `S` for 400 ms the motors coast. `B <mV>` goes back to the phone once a second.
+The second one is the old bootloader. Upload with `arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm10`, using the port the Nano actually enumerates. With no `D` or `S` for 400 ms the motors coast. `B <mV>` goes back to the phone once a second when `BATTERY_DIVIDER_FITTED` is 1.
 
 ## 13. Trips
 
