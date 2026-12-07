@@ -25,6 +25,10 @@ const long R_TOP = 30000L;
 const long R_BOTTOM = 10000L;
 const long ADC_REF_MV = 5000L;
 
+// 1: print every line from the HM-10 and what each motor gets on the USB serial
+// (Serial Monitor, 115200). Drive lines come 20 times a second, so only changes print.
+#define DEBUG_USB 1
+
 const unsigned long WATCHDOG_MS = 400;
 const unsigned long BATTERY_MS = 1000;
 const int LINE_MAX = 19;
@@ -64,7 +68,24 @@ void writeMotor(int pinA, int pinB, int speed) {
   }
 }
 
+#if DEBUG_USB
+int lastLeft = 999;
+int lastRight = 999;
+#endif
+
 void writeMotors(int left, int right) {
+#if DEBUG_USB
+  if (left != lastLeft || right != lastRight) {
+    lastLeft = left;
+    lastRight = right;
+    Serial.print(F("motors L="));
+    Serial.print(left);
+    Serial.print(F(" R="));
+    Serial.print(right);
+    Serial.print(left > 0 ? F("  left: A=PWM B=LOW (forward)") : left < 0 ? F("  left: A=inv-PWM B=HIGH (reverse)") : F("  left: off"));
+    Serial.println(right > 0 ? F("  right: A=PWM B=LOW (forward)") : right < 0 ? F("  right: A=inv-PWM B=HIGH (reverse)") : F("  right: off"));
+  }
+#endif
   writeMotor(PIN_LF_A, PIN_LF_B, left);
   writeMotor(PIN_LR_A, PIN_LR_B, left);
   writeMotor(PIN_RF_A, PIN_RF_B, right);
@@ -132,6 +153,15 @@ void ingest(char next) {
     return;
   }
   line[lineLen] = '\0';
+#if DEBUG_USB
+  static char lastLine[LINE_MAX + 1] = "";
+  if (strcmp(line, lastLine) != 0) {
+    strcpy(lastLine, line);
+    Serial.print(F("got \""));
+    Serial.print(line);
+    Serial.println(F("\""));
+  }
+#endif
   if (!dropLine && lineLen > 0) handleLine(line);
   lineLen = 0;
   dropLine = false;
@@ -166,6 +196,10 @@ void setup() {
   pinMode(PIN_RR_A, OUTPUT);
   pinMode(PIN_RR_B, OUTPUT);
 
+#if DEBUG_USB
+  Serial.begin(115200);
+  Serial.println(F("Kevin motor board: 4 channels, L9110S x2"));
+#endif
   writeMotors(0, 0);
   ble.begin(9600);
   lastCommandMs = millis();
