@@ -5,7 +5,7 @@ type KevinProps = {
 };
 
 /**
- * Kevin: a phone with a face, riding a plank on two wheels.
+ * Kevin: a phone with a face, riding a small 3D-printed body on two wheels.
  * Same look as the pairing screen in mission control: thick ink frame,
  * mint screen, small eyes, and a field-green offset shadow.
  */
@@ -16,7 +16,7 @@ export function Kevin({ className, decorative = false }: KevinProps) {
       className={className}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative ? true : undefined}
-      aria-label={decorative ? undefined : "Kevin, a smiling phone riding a plank on two wheels"}
+      aria-label={decorative ? undefined : "Kevin, a smiling phone riding a small body on two wheels"}
     >
       {/* Offset shadows */}
       <rect x="106" y="30" width="100" height="150" rx="22" fill="#2E5E3E" />

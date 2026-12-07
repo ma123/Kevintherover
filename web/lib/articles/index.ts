@@ -11,6 +11,7 @@ import { linkArticlesThird } from "./link-third.ts";
 import { robotArticles } from "./robot.ts";
 import { robotArticlesMore } from "./robot-more.ts";
 import { robotArticlesThird } from "./robot-third.ts";
+import { robotArticlesFourth } from "./robot-fourth.ts";
 import type { Article, ClusterId } from "./types.ts";
 
 export type { Article, ClusterId } from "./types.ts";
@@ -43,6 +44,7 @@ export const articles: readonly Article[] = [
   ...robotArticles,
   ...robotArticlesMore,
   ...robotArticlesThird,
+  ...robotArticlesFourth,
   ...linkArticles,
   ...linkArticlesMore,
   ...linkArticlesThird,

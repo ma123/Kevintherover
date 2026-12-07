@@ -166,7 +166,7 @@ export const robotArticles = [
     [
       "A plank is not an aesthetic. It is a flat place to bolt things where you can see every wire. Paint it or do not. The phone straps to one end, the battery sits low, the motors clamp to the sides or the underside.",
       "Two driven wheels need a third point on the ground. A caster, a skid, or a furniture glide. If you use four driven wheels and no differential, it will scrub and stall. Start with two.",
-      "The phone must survive a curb. A strap and a bit of foam beat a 3D-printed cage you have not made yet. Leave the camera clear. Leave the speaker and the mic uncovered. Leave air around a charging phone.",
+      "The phone must survive a curb. A strap and a bit of foam beat a 3D-printed cage you have not made yet. Kevin did get a printed body in episode 3. It wobbles, and the printed-body note says what that taught. Leave the camera clear. Leave the speaker and the mic uncovered. Leave air around a charging phone.",
       "The motor battery is not the phone battery. Different voltage, different connector, switched, and fused. The grounds of the Nano and the driver meet. The phone does not share that pack.",
       "If it rolls in a straight line across the garage, the body is done enough. Decorations after that are for you, not for the trip.",
     ],
