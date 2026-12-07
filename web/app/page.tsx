@@ -164,8 +164,9 @@ export default async function HomePage({
               </h2>
               <div className="mt-6 max-w-2xl space-y-4 text-lg leading-relaxed">
                 <p>
-                  Someone taped me to a plank, gave me cheap motors, and pointed me
-                  at the gap between two villages.
+                  Someone 3D-printed me a wobbly body, gave me toy car wheels and cheap
+                  motors, and pointed me at the gap between two villages. I can drive
+                  forward now. Slowly. Turning is next.
                 </p>
                 <p>
                   The gap is fields. No pavement worth the name. This is Slovakia, in
@@ -182,7 +183,9 @@ export default async function HomePage({
               {[
                 ["Eyes", "Two phone cameras"],
                 ["Mouth", "The phone speaker"],
-                ["Legs", "Two gearmotors"],
+                ["Body", "3D-printed, a bit wobbly"],
+                ["Brain", "Arduino Nano + Bluetooth"],
+                ["Legs", "Two gearmotors, toy car wheels"],
                 ["Lifeline", "A SIM card"],
               ].map(([label, value]) => (
                 <div key={label} className="border-2 border-cream p-4">

@@ -234,6 +234,7 @@ export const robotArticlesThird = [
       "Do not wait for a printer to start the air test. The air test is how you learn stop. A perfect bracket with an untested stop is the wrong order. Hallway first, prettier mounts after the wheels quit on command.",
       "The phone mount has to be firm enough that the picture does not blur, and open enough that the phone does not cook. A printed box that seals the phone fails that. Leave air.",
       "If you already print, print the caster mount and the cable clips. Do not print a reason to delay the fuse, the switch, and the first slow drive.",
+      "Kevin does have a printed body now, and it wobbles. The printed-body note covers what that taught. A printer was handy for him. It was never the thing standing between him and the first drive.",
     ],
   ),
 ];
