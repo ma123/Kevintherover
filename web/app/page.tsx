@@ -232,7 +232,7 @@ export default async function HomePage({
                   </span>
                   <span className="mt-2 text-sm leading-relaxed">{clusterCopy[cluster].dek}</span>
                   <span className="mt-4 pt-1 text-sm font-semibold">
-                    {articlesInCluster(cluster).length} notes →
+                    {articlesInCluster(cluster).length} guides →
                   </span>
                 </Link>
               </li>

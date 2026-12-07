@@ -11,14 +11,14 @@ import {
 import { siteName } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Articles",
+  title: "Guides: old phone cameras and phone robots",
   description:
-    "Notes on the platform under the trip: an old Android phone as a security camera, and the same phone as a mobile robot.",
+    "In-depth guides to turning an old Android phone into a private security camera, and the same phone into a remote-controlled robot. From Kevin the Rover's build.",
   alternates: { canonical: "/articles" },
   openGraph: {
-    title: "Articles",
+    title: "Guides: old phone cameras and phone robots",
     description:
-      "Notes on the platform under the trip: an old Android phone as a security camera, and the same phone as a mobile robot.",
+      "In-depth guides to turning an old Android phone into a private security camera, and the same phone into a remote-controlled robot. From Kevin the Rover's build.",
     url: "/articles",
     siteName,
   },
@@ -33,12 +33,12 @@ export default function ArticlesPage() {
           Under the trip
         </p>
         <h1 className="mt-3 font-display text-4xl font-semibold leading-[1.05] tracking-tight md:text-6xl">
-          Articles
+          Guides
         </h1>
         <p className="mt-6 max-w-2xl text-lg leading-relaxed">
-          The mission stays on the front page: one village to the next. These notes are the
-          platform underneath that trip. A phone you can leave as a camera. The same phone, if
-          you give it wheels.
+          The mission stays on the front page: one village to the next. These guides are the
+          platform underneath that trip, written from building it. A phone you can leave as a
+          camera. The same phone, if you give it wheels.
         </p>
         <nav aria-label="Article topics" className="mt-8 flex flex-wrap gap-2">
           {clusterOrder.map((cluster) => (
