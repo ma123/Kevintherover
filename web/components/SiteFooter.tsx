@@ -18,6 +18,9 @@ export function SiteFooter() {
           <Link href="/articles" className="hover:underline">
             Articles
           </Link>
+          <Link href="/tools" className="hover:underline">
+            Tools
+          </Link>
           {socials.map((link) => (
             <a
               key={link.name}

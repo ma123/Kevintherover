@@ -13,6 +13,7 @@ import {
   relatedArticles,
 } from "@/lib/articles";
 import { siteName } from "@/lib/site";
+import { toolPath, toolsForArticle } from "@/lib/tools";
 
 export const dynamicParams = false;
 
@@ -47,6 +48,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const item = articleBySlug(slug);
   if (!item) notFound();
   const related = relatedArticles(item);
+  const calculators = toolsForArticle(item.slug);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -68,6 +70,23 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               <p key={paragraph}>{paragraph}</p>
             ))}
           </div>
+          {calculators.length ? (
+            <aside className="mt-10 border-2 border-ink bg-sun p-5">
+              <p className="font-display text-lg font-semibold">Work it out for your build</p>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {calculators.map((tool) => (
+                  <li key={tool.slug}>
+                    <Link
+                      href={toolPath(tool)}
+                      className="inline-flex border-2 border-ink bg-cream px-3 py-2 text-sm font-semibold hover:bg-ink hover:text-cream"
+                    >
+                      {tool.name} →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          ) : null}
         </article>
         <section className="border-y-2 border-ink bg-field text-cream">
           <div className="mx-auto max-w-3xl px-4 py-12">

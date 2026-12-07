@@ -12,6 +12,7 @@ import { formatKm, mission, routePercent } from "@/lib/mission";
 import { homeDescription, homeTitle, siteName, websiteJsonLd } from "@/lib/site";
 import { socials } from "@/lib/social";
 import { latestTape, nextEpisode } from "@/lib/timeline";
+import { toolPath, tools } from "@/lib/tools";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
 
 export const metadata: Metadata = {
@@ -236,6 +237,44 @@ export default async function HomePage({
                 </Link>
               </li>
             ))}
+          </ul>
+        </section>
+
+        <section className="mx-auto max-w-5xl px-4 pb-12 md:pb-16" aria-labelledby="tools-heading">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="tools-heading" className="font-display text-3xl font-semibold tracking-tight md:text-4xl">
+                Tools
+              </h2>
+              <p className="mt-3 max-w-2xl text-lg leading-relaxed">
+                Guess where I break down, or work out how far your own robot would get.
+              </p>
+            </div>
+            <Link href="/tools" className="border-2 border-ink px-4 py-2.5 font-display font-semibold hover:bg-ink hover:text-cream">
+              All {tools.length} tools →
+            </Link>
+          </div>
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              "where-will-kevin-break-down",
+              "when-will-kevin-arrive",
+              "build-your-own-kevin",
+              "robot-battery-runtime-calculator",
+            ].map((slug) => {
+              const tool = tools.find((item) => item.slug === slug);
+              if (!tool) return null;
+              return (
+                <li key={tool.slug}>
+                  <Link
+                    href={toolPath(tool)}
+                    className={`flex h-full flex-col border-2 border-ink p-5 hover:bg-ink hover:text-cream ${tool.group === "mission" ? "bg-mint" : "bg-white/60"}`}
+                  >
+                    <span className="font-display text-xl font-semibold">{tool.name}</span>
+                    <span className="mt-2 text-sm leading-relaxed">{tool.intro}</span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </section>
 
