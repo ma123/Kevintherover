@@ -38,6 +38,12 @@ export type Database = {
         };
         Relationships: [];
       };
+      breakdown_guesses: {
+        Row: { voter_id: string; km: number; created_at: string; updated_at: string };
+        Insert: { voter_id: string; km: number; updated_at?: string };
+        Update: { km?: number; updated_at?: string };
+        Relationships: [];
+      };
       trip_points: {
         Row: TripPoint & { trip_id: string };
         Insert: never;
