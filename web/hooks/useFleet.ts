@@ -86,6 +86,12 @@ export function useFleet(robotIds: string[]) {
     connectBoard(robotId: string, deviceId: string): boolean {
       return managerRef.current?.connectBoard(robotId, deviceId) ?? false;
     },
+    searchBoards(robotId: string): boolean {
+      return managerRef.current?.searchBoards(robotId) ?? false;
+    },
+    releaseBoard(robotId: string): boolean {
+      return managerRef.current?.releaseBoard(robotId) ?? false;
+    },
     takeOver(id: string) {
       managerRef.current?.takeOver(id);
     },

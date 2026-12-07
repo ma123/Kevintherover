@@ -90,6 +90,8 @@ Operator to phone:
 { "t": "mic", "on": true }
 { "t": "ping", "ts": 1730000000000 }
 { "t": "board", "id": "AA:BB:CC:DD:EE:FF" }
+{ "t": "board_search" }
+{ "t": "board_release" }
 ```
 
 `l` and `r` are integers from -100 to 100. Drive is sent at 20 Hz while the wheels should be turning. `facing` is `"front"` or `"back"`. `level` is `"thumb"` or `"full"`. `mic` is the phone microphone, not the operator's push-to-talk. A `ping` is answered with `pong` carrying the same `ts`.
@@ -122,7 +124,23 @@ Enums:
 
 `kind` is `bump`, `flipped`, `ble_lost`, `ble_ok`, `ble_unusable`, or `low_battery`.
 
-`board.profile` is `hm10`, `nus`, or `uart` (a clone found by its characteristics). While no board is connected, `board.nearby` lists up to 12 Bluetooth LE devices the phone heard in the last 25 s, strongest first: `{ "id": "AA:BB:…", "name": "VEXLE2", "rssi": -58, "known": true }`. `known` means the phone would connect to it on its own. Mission control shows the list and the operator can pick one: `{ "t": "board", "id": … }`. The phone stops searching and tries it, even if unknown; on success it becomes the remembered board. A picked device without a usable serial port sends `ble_unusable`.
+`board.profile` is `hm10`, `nus`, or `uart` (a clone found by its characteristics). `board.id` is the connected board's address (left out while not connected). `board.manual` is true after the operator released the board.
+
+`board.nearby` lists up to 12 Bluetooth LE devices the phone heard in the last 25 s, strongest first: `{ "id": "AA:BB:…", "name": "VEXLE2", "rssi": -58, "known": true }`. It is filled while no board is connected, and while a connected phone searches. `known` means the phone would connect to it on its own.
+
+Which board a phone joins on its own:
+
+- With a remembered board: only that one. Two robots side by side never take each other's board.
+- With none (a fresh phone): any HM-10, Nordic UART, or known name, as before.
+- After `board_release`: none. The phone waits for the operator.
+
+Operator commands:
+
+- `board`: stop searching and try this device, even if unknown, even while another board is connected. On success it becomes the remembered board. A device without a usable serial port sends `ble_unusable`.
+- `board_search`: keep the current board and run the open scan for 40 s, so mission control can list other boards. The scan never switches boards on its own.
+- `board_release`: stop, disconnect, forget the board, and wait for a pick. The released board starts advertising again, so another robot can take it.
+
+A connected HM-10 does not advertise, so mission control also lists boards that other robots of the fleet report as `board.id`. Taking one, or swapping boards between two robots, sends `board_release` to the robot holding it, waits 1.5 s, then sends `board` to the new one.
 
 ## BLE
 

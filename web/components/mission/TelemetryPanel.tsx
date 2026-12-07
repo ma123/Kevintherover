@@ -20,11 +20,12 @@ export function TelemetryPanel({
   const extra = extraReadings(telemetry);
 
   return (
-    <section className="border-2 border-ink bg-cream p-4" aria-labelledby="telemetry-title">
-      <h2 id="telemetry-title" className="font-display text-xl font-semibold">
+    <section className="border-2 border-ink bg-cream p-3 sm:p-4" aria-labelledby="telemetry-title">
+      <h2 id="telemetry-title" className="font-display text-lg font-semibold">
         Telemetry
       </h2>
-      <div className="mt-3 space-y-4">
+      {/* Groups sit side by side under the picture, so the sidebar stays free for the map and board. */}
+      <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {groups.map((group) => (
           <div key={group.title}>
             <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/75">{group.title}</h3>
@@ -42,9 +43,9 @@ export function TelemetryPanel({
           </div>
         ))}
       </div>
-      <details className="mt-4 text-sm">
+      <details className="mt-3 text-sm">
         <summary className="cursor-pointer font-semibold">All sensors</summary>
-        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-3 xl:grid-cols-4">
           {extra.map((row) => (
             <div key={row.label} className="flex justify-between gap-2 border-b border-ink/15 py-0.5">
               <dt>{row.label}</dt>

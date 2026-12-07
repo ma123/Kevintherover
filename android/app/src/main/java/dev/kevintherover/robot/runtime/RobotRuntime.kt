@@ -13,6 +13,8 @@ import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
 import dev.kevintherover.robot.net.registerDevice
 import dev.kevintherover.robot.protocol.BoardCommand
+import dev.kevintherover.robot.protocol.BoardReleaseCommand
+import dev.kevintherover.robot.protocol.BoardSearchCommand
 import dev.kevintherover.robot.protocol.DRIVE_WATCHDOG_MS
 import dev.kevintherover.robot.protocol.DriveCommand
 import dev.kevintherover.robot.protocol.MicCommand
@@ -444,6 +446,8 @@ class RobotRuntime(private val app: Application) {
                         profile = it.profile,
                         motorMv = it.motorMv,
                         name = it.name,
+                        id = it.id,
+                        manual = it.manual,
                         nearby = it.nearby.map { device ->
                             dev.kevintherover.robot.protocol.NearbyBoard(
                                 id = device.id,
@@ -528,6 +532,12 @@ class RobotRuntime(private val app: Application) {
             }
             is MicCommand -> listening = command.on
             is BoardCommand -> board?.connectTo(command.id)
+            is BoardSearchCommand -> board?.search()
+            is BoardReleaseCommand -> {
+                synchronized(driveLock) { lastDriveAt = 0L }
+                board?.send(STOP_LINE)
+                board?.release()
+            }
             else -> Unit
         }
     }

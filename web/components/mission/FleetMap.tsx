@@ -60,7 +60,7 @@ export function FleetMap({
   trail,
   pins = [],
   fitRoute = false,
-  className = "h-64 lg:h-72",
+  className = "h-56 lg:h-64",
 }: {
   markers: MapMarker[];
   trail: [number, number][];

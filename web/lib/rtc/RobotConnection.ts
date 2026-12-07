@@ -106,6 +106,23 @@ export class RobotConnection {
     return true;
   }
 
+  /** Keep the board, but list what else the phone hears for a while. */
+  searchBoards(): boolean {
+    if (this.snapshot.link !== "live") return false;
+    this.trace("board search");
+    this.sendCommand({ t: "board_search" });
+    return true;
+  }
+
+  /** Let go of the motor board so another robot can take it. Wheels stop first. */
+  releaseBoard(): boolean {
+    if (this.snapshot.link !== "live") return false;
+    this.trace("board release");
+    this.sendCommand({ t: "stop" });
+    this.sendCommand({ t: "board_release" });
+    return true;
+  }
+
   setRobotMic(on: boolean): void {
     this.micOn = on;
     this.sendCommand({ t: "mic", on });
