@@ -37,6 +37,8 @@ class WireTest {
         )
         assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"board","id":"not-an-address"}""")))
         assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"board"}""")))
+        assertEquals(BoardSearchCommand, parseOperatorCommand(Json.parseToJsonElement("""{"t":"board_search"}""")))
+        assertEquals(BoardReleaseCommand, parseOperatorCommand(Json.parseToJsonElement("""{"t":"board_release"}""")))
     }
 
     @Test
