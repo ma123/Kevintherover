@@ -826,3 +826,290 @@ begin
   end loop;
 end
 $$;
+
+-- Trips (20261207120000_trips.sql) -----------------------------------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('a1111111-1111-4111-8111-111111111111', null, true),
+  ('a2222222-2222-4222-8222-222222222222', null, true),
+  ('a3333333-3333-4333-8333-333333333333', null, true),
+  ('b1111111-1111-4111-8111-111111111111', 'trip-owner@example.com', false),
+  ('b2222222-2222-4222-8222-222222222222', 'trip-stranger@example.com', false);
+
+-- Two paired robots with different owners, one unpaired.
+insert into public.robots (id, device_user_id, owner_id, name) values
+  ('c1111111-1111-4111-8111-111111111111', 'a1111111-1111-4111-8111-111111111111', 'b1111111-1111-4111-8111-111111111111', 'Tripper'),
+  ('c2222222-2222-4222-8222-222222222222', 'a2222222-2222-4222-8222-222222222222', 'b2222222-2222-4222-8222-222222222222', 'Other'),
+  ('c3333333-3333-4333-8333-333333333333', 'a3333333-3333-4333-8333-333333333333', null, 'Unpaired');
+
+do $$
+begin
+  if has_table_privilege('anon', 'public.trips', 'insert')
+     or has_table_privilege('authenticated', 'public.trips', 'insert')
+     or has_table_privilege('anon', 'public.trip_points', 'select')
+     or has_table_privilege('authenticated', 'public.trip_points', 'insert')
+     or has_column_privilege('anon', 'public.trips', 'robot_id', 'select')
+     or not has_column_privilege('anon', 'public.trips', 'distance_m', 'select')
+     or has_column_privilege('authenticated', 'public.trips', 'distance_m', 'update')
+     or not has_column_privilege('authenticated', 'public.trips', 'is_public', 'update')
+     or not has_column_privilege('authenticated', 'public.trips', 'note', 'update')
+  then
+    raise exception 'trips table privileges are wrong';
+  end if;
+
+  if not has_function_privilege('authenticated', 'public.record_trip(jsonb)', 'execute')
+     or not has_function_privilege('authenticated', 'public.record_trip_points(uuid, jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.record_trip(jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.record_trip_points(uuid, jsonb)', 'execute')
+     or not has_function_privilege('anon', 'public.public_trip_route(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'private.calling_robot()', 'execute')
+  then
+    raise exception 'trip function privileges are wrong';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_index i
+    join pg_class c on c.oid = i.indexrelid
+    where i.indrelid = 'public.trip_points'::regclass
+      and i.indisprimary
+      and pg_get_indexdef(i.indexrelid) like '%(trip_id, ts)%'
+  ) then
+    raise exception 'trip_points should be indexed on (trip_id, ts)';
+  end if;
+end
+$$;
+
+-- The phone uploads its trip, twice: the second time is a retry.
+do $$
+declare
+  trip_id uuid;
+  added integer;
+  points jsonb;
+begin
+  perform set_config('request.jwt.claim.sub', 'a1111111-1111-4111-8111-111111111111', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+
+  trip_id := public.record_trip(jsonb_build_object(
+    'id', 'd1111111-1111-4111-8111-111111111111',
+    'started_at', '2026-12-07T10:00:00Z',
+    'ended_at', '2026-12-07T10:10:00Z',
+    'distance_m', 480.5,
+    'duration_s', 600,
+    'moving_s', 400,
+    'max_speed_mps', 1.4,
+    'avg_speed_mps', 1.2,
+    'min_motor_mv', 6900,
+    'link_drops', 1
+  ));
+  if trip_id <> 'd1111111-1111-4111-8111-111111111111' then
+    raise exception 'record_trip returned the wrong id';
+  end if;
+
+  -- Retry with a later end: updates the summary, does not fail.
+  perform public.record_trip(jsonb_build_object(
+    'id', 'd1111111-1111-4111-8111-111111111111',
+    'started_at', '2026-12-07T10:00:00Z',
+    'ended_at', '2026-12-07T10:11:00Z',
+    'distance_m', 500,
+    'duration_s', 660,
+    'moving_s', 400,
+    'max_speed_mps', 1.4,
+    'avg_speed_mps', 1.25,
+    'min_motor_mv', 6900,
+    'link_drops', 1
+  ));
+
+  -- 51 samples, 10 m apart going north: a 500 m route.
+  select jsonb_agg(jsonb_build_object(
+    'ts', '2026-12-07T10:00:00Z'::timestamptz + make_interval(secs => g),
+    'lat', 48.0 + g * 10 / 111195.0,
+    'lon', 17.0,
+    'accuracy_m', 5,
+    'speed_mps', 1.2,
+    'cmd_l', 60,
+    'cmd_r', 60,
+    'motor_mv', 7000,
+    'phone_battery_pct', 80,
+    'phone_temp_c', 31.5,
+    'rtt_ms', 90,
+    'loss_pct', 0.5,
+    'link_live', g <> 20
+  ))
+    into points
+  from generate_series(0, 50) as g;
+
+  added := public.record_trip_points(trip_id, points);
+  if added <> 51 then
+    raise exception 'expected 51 new points, got %', added;
+  end if;
+  added := public.record_trip_points(trip_id, points);
+  if added <> 0 then
+    raise exception 'a retried batch should add nothing, added %', added;
+  end if;
+
+  -- The phone cannot read or publish trips through the table.
+  if exists (select 1 from public.trips where id = trip_id and not is_public) then
+    raise exception 'the phone should not read its private trips';
+  end if;
+  reset role;
+
+  if (select duration_s from public.trips where id = trip_id) <> 660 then
+    raise exception 'retry did not update the summary';
+  end if;
+end
+$$;
+
+-- Callers that may not write.
+do $$
+declare
+  failed boolean;
+begin
+  -- Unpaired robot.
+  perform set_config('request.jwt.claim.sub', 'a3333333-3333-4333-8333-333333333333', true);
+  set local role authenticated;
+  failed := false;
+  begin
+    perform public.record_trip(jsonb_build_object(
+      'id', gen_random_uuid(), 'started_at', now(), 'ended_at', now()
+    ));
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'an unpaired robot recorded a trip'; end if;
+  reset role;
+
+  -- The owner is an operator, not a robot.
+  perform set_config('request.jwt.claim.sub', 'b1111111-1111-4111-8111-111111111111', true);
+  set local role authenticated;
+  failed := false;
+  begin
+    perform public.record_trip(jsonb_build_object(
+      'id', gen_random_uuid(), 'started_at', now(), 'ended_at', now()
+    ));
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'an operator recorded a trip as a robot'; end if;
+  reset role;
+
+  -- Another robot cannot add points to, or overwrite, this trip.
+  perform set_config('request.jwt.claim.sub', 'a2222222-2222-4222-8222-222222222222', true);
+  set local role authenticated;
+  failed := false;
+  begin
+    perform public.record_trip_points(
+      'd1111111-1111-4111-8111-111111111111',
+      '[{"ts": "2026-12-07T11:00:00Z", "lat": 48, "lon": 17}]'
+    );
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'another robot added points to a trip'; end if;
+
+  failed := false;
+  begin
+    perform public.record_trip(jsonb_build_object(
+      'id', 'd1111111-1111-4111-8111-111111111111',
+      'started_at', '2026-12-07T10:00:00Z',
+      'ended_at', '2026-12-07T12:00:00Z',
+      'distance_m', 1
+    ));
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'another robot overwrote a trip'; end if;
+  reset role;
+
+  if (select distance_m from public.trips where id = 'd1111111-1111-4111-8111-111111111111') <> 500 then
+    raise exception 'trip summary changed after a refused overwrite';
+  end if;
+end
+$$;
+
+-- Reading and publishing.
+do $$
+declare
+  seen integer;
+  changed integer;
+  failed boolean;
+  first_walked double precision;
+begin
+  -- Stranger: nothing while private, cannot publish.
+  perform set_config('request.jwt.claim.sub', 'b2222222-2222-4222-8222-222222222222', true);
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role authenticated;
+  select count(*) into seen from public.trips where id = 'd1111111-1111-4111-8111-111111111111';
+  if seen <> 0 then raise exception 'a stranger saw a private trip'; end if;
+  select count(*) into seen from public.trip_points where trip_id = 'd1111111-1111-4111-8111-111111111111';
+  if seen <> 0 then raise exception 'a stranger saw private trip points'; end if;
+  update public.trips set is_public = true where id = 'd1111111-1111-4111-8111-111111111111';
+  get diagnostics changed = row_count;
+  if changed <> 0 then raise exception 'a stranger published a trip'; end if;
+  reset role;
+
+  -- Anon: nothing while private, empty route.
+  set local role anon;
+  select count(*) into seen from public.trips where id = 'd1111111-1111-4111-8111-111111111111';
+  if seen <> 0 then raise exception 'anon saw a private trip'; end if;
+  select count(*) into seen from public.public_trip_route('d1111111-1111-4111-8111-111111111111');
+  if seen <> 0 then raise exception 'the route of a private trip leaked'; end if;
+  reset role;
+
+  -- Owner: reads trip and points, publishes with a note.
+  perform set_config('request.jwt.claim.sub', 'b1111111-1111-4111-8111-111111111111', true);
+  set local role authenticated;
+  select count(*) into seen from public.trip_points where trip_id = 'd1111111-1111-4111-8111-111111111111';
+  if seen <> 51 then raise exception 'the owner should see 51 points, saw %', seen; end if;
+  update public.trips
+    set is_public = true, note = 'First field test'
+    where id = 'd1111111-1111-4111-8111-111111111111';
+  get diagnostics changed = row_count;
+  if changed <> 1 then raise exception 'the owner could not publish a trip'; end if;
+  failed := false;
+  begin
+    update public.trips set distance_m = 9999 where id = 'd1111111-1111-4111-8111-111111111111';
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'the owner edited the distance'; end if;
+  reset role;
+
+  -- Anon: the public summary and a trimmed route, never raw points or robot_id.
+  set local role anon;
+  select count(*) into seen
+  from public.trips
+  where id = 'd1111111-1111-4111-8111-111111111111' and note = 'First field test';
+  if seen <> 1 then raise exception 'anon cannot see a public trip'; end if;
+
+  failed := false;
+  begin
+    perform robot_id from public.trips;
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'anon read robot_id'; end if;
+
+  failed := false;
+  begin
+    perform 1 from public.trip_points;
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'anon read raw trip points'; end if;
+
+  -- 500 m route, 10 m steps: 150 m off each end leaves 150..350 m, 21 points.
+  select count(*) into seen from public.public_trip_route('d1111111-1111-4111-8111-111111111111');
+  if seen < 19 or seen > 23 then
+    raise exception 'public route should keep about 21 points, kept %', seen;
+  end if;
+  select (lat - 48.0) * 111195.0 into first_walked
+  from public.public_trip_route('d1111111-1111-4111-8111-111111111111')
+  order by ts
+  limit 1;
+  if first_walked < 149 then
+    raise exception 'public route starts %.0f m from home', first_walked;
+  end if;
+  reset role;
+
+  -- Deleting the robot deletes its trips and points.
+  delete from public.robots where id = 'c1111111-1111-4111-8111-111111111111';
+  if exists (select 1 from public.trip_points where trip_id = 'd1111111-1111-4111-8111-111111111111') then
+    raise exception 'trip points outlived their robot';
+  end if;
+end
+$$;

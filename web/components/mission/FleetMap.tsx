@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
-import { MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 export type MapMarker = {
@@ -42,17 +42,37 @@ function Frame({ points, fitKey }: { points: [number, number][]; fitKey: string 
   return null;
 }
 
+/** A spot on a recorded route: where the link dropped, or where the route starts and ends. */
+export type RoutePin = { lat: number; lon: number; label: string; kind: "drop" | "start" | "end" };
+
+const pinStyle: Record<RoutePin["kind"], { color: string; fillColor: string; radius: number }> = {
+  drop: { color: "#141414", fillColor: "#C8743A", radius: 7 },
+  start: { color: "#141414", fillColor: "#F4EFE4", radius: 6 },
+  end: { color: "#141414", fillColor: "#141414", radius: 6 },
+};
+
+/**
+ * Mission control's live map, and the trip pages' route map. With `fitRoute` the view
+ * frames the whole trail instead of the robots.
+ */
 export function FleetMap({
   markers,
   trail,
+  pins = [],
+  fitRoute = false,
+  className = "h-64 lg:h-72",
 }: {
   markers: MapMarker[];
   trail: [number, number][];
+  pins?: RoutePin[];
+  fitRoute?: boolean;
+  className?: string;
 }) {
-  const points = markers.map((marker) => [marker.lat, marker.lon] as [number, number]);
+  const points = fitRoute ? trail : markers.map((marker) => [marker.lat, marker.lon] as [number, number]);
+  const fitKey = fitRoute ? `route:${trail.length}` : markers.map((marker) => marker.id).join("|");
   return (
     // isolate + z-0: Leaflet panes use z-index 400+, which would otherwise paint over the sticky header.
-    <div className="relative isolate z-0 h-64 overflow-hidden lg:h-72">
+    <div className={`relative isolate z-0 overflow-hidden ${className}`}>
       <MapContainer
         center={[48.6, 19.5]}
         zoom={7}
@@ -63,10 +83,20 @@ export function FleetMap({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <Frame points={points} fitKey={markers.map((marker) => marker.id).join("|")} />
+        <Frame points={points} fitKey={fitKey} />
         {trail.length > 1 ? (
           <Polyline positions={trail} pathOptions={{ color: "#2E5E3E", weight: 4 }} />
         ) : null}
+        {pins.map((pin, index) => (
+          <CircleMarker
+            key={`${pin.kind}-${index}`}
+            center={[pin.lat, pin.lon]}
+            radius={pinStyle[pin.kind].radius}
+            pathOptions={{ ...pinStyle[pin.kind], weight: 2, fillOpacity: 1 }}
+          >
+            <Tooltip>{pin.label}</Tooltip>
+          </CircleMarker>
+        ))}
         {markers.map((marker) => (
           <Marker
             key={marker.id}

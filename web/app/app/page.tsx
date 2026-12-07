@@ -38,9 +38,24 @@ export default async function RobotsPage() {
 
   if (listError) console.error("list robots failed", listError);
 
+  // Best distance so far, over this operator's robots only (public trips of others are readable too).
+  const ids = (robots ?? []).map((robot) => robot.id);
+  let bestDistanceM: number | null = null;
+  if (ids.length > 0) {
+    const { data: best, error: bestError } = await supabase
+      .from("trips")
+      .select("distance_m")
+      .in("robot_id", ids)
+      .order("distance_m", { ascending: false })
+      .limit(1);
+    if (bestError) console.error("best trip failed", bestError);
+    bestDistanceM = best?.[0]?.distance_m ?? 0;
+  }
+
   return (
     <MissionControl
       email={data.user.email ?? null}
+      bestDistanceM={bestDistanceM}
       loadError={listError ? "I couldn't load your robots. Refresh the page." : null}
       robots={
         listError

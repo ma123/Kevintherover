@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies the phase 1 migration to a throwaway database and runs the
+# Applies every migration, in order, to a throwaway database and runs the
 # assertions. Requires a local Postgres superuser named postgres.
 set -euo pipefail
 
@@ -18,7 +18,9 @@ fi
 "${psql[@]}" -d postgres -c "$drop_sql"
 "${psql[@]}" -d postgres -c "$create_sql"
 "${psql[@]}" -d "$db" -f "$root/supabase/tests/harness.sql"
-"${psql[@]}" -d "$db" -f "$root/supabase/migrations/20261128180000_phase1_robots_and_waitlist.sql"
+for migration in "$root"/supabase/migrations/*.sql; do
+  "${psql[@]}" -d "$db" -f "$migration"
+done
 "${psql[@]}" -d "$db" -f "$root/supabase/tests/assertions.sql"
 
-echo "phase 1 sql checks passed"
+echo "sql checks passed"

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { signOut } from "@/app/app/actions";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -14,6 +15,7 @@ import { useFleet } from "@/hooks/useFleet";
 import type { DriveCommandValue, Stick } from "@/lib/drive";
 import { formatWhen } from "@/lib/format";
 import { metersBetween } from "@/lib/sim-motion";
+import { MISSION_M, missionPercent } from "@/lib/trips";
 import { eventCopy, type CameraFacing, type PowerCommand } from "@/lib/protocol";
 import type { ConnectionSnapshot, LinkState } from "@/lib/rtc/snapshot";
 import {
@@ -89,10 +91,13 @@ export function MissionControl({
   robots,
   email,
   loadError = null,
+  bestDistanceM = null,
 }: {
   robots: ListedRobot[];
   email: string | null;
   loadError?: string | null;
+  /** Longest trip so far, in metres; null when there is nothing to show yet. */
+  bestDistanceM?: number | null;
 }) {
   const ids = useMemo(() => robots.map((robot) => robot.id), [robots]);
   const fleet = useFleet(ids);
@@ -407,7 +412,26 @@ export function MissionControl({
               {adding ? "Close" : "Add robot"}
             </button>
           </div>
-          {email ? <p className="text-sm text-ink/75 lg:hidden">Signed in as {email}</p> : null}
+          <div className="flex flex-wrap items-center gap-3">
+            {bestDistanceM !== null ? (
+              <Link
+                href="/app/trips"
+                className="flex min-h-11 items-center gap-3 border-2 border-ink bg-cream px-3 py-1.5 hover:bg-sun/40"
+              >
+                <span className="text-left">
+                  <span className="block text-xs font-semibold uppercase tracking-[0.1em]">Best so far</span>
+                  <span className="font-display text-lg font-semibold tabular-nums">
+                    {(bestDistanceM / 1000).toFixed(2)} / {(MISSION_M / 1000).toFixed(1)} km
+                  </span>
+                </span>
+                <span className="h-2.5 w-24 border-2 border-ink bg-white/60" aria-hidden="true">
+                  <span className="block h-full bg-field" style={{ width: `${missionPercent(bestDistanceM)}%` }} />
+                </span>
+                <span className="text-sm font-semibold underline underline-offset-2">Trips</span>
+              </Link>
+            ) : null}
+            {email ? <p className="text-sm text-ink/75 lg:hidden">Signed in as {email}</p> : null}
+          </div>
         </div>
 
         {adding ? (
