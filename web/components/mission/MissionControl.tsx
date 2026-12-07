@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { signOut } from "@/app/app/actions";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -15,6 +16,7 @@ import { useFleet } from "@/hooks/useFleet";
 import type { DriveCommandValue, Stick } from "@/lib/drive";
 import { formatWhen } from "@/lib/format";
 import { metersBetween } from "@/lib/sim-motion";
+import { MISSION_M, missionPercent } from "@/lib/trips";
 import { eventCopy, type CameraFacing, type PowerCommand } from "@/lib/protocol";
 import type { ConnectionSnapshot, LinkState } from "@/lib/rtc/snapshot";
 import {
@@ -90,10 +92,13 @@ export function MissionControl({
   robots,
   email,
   loadError = null,
+  bestDistanceM = null,
 }: {
   robots: ListedRobot[];
   email: string | null;
   loadError?: string | null;
+  /** Longest trip so far, in metres; null when there is nothing to show yet. */
+  bestDistanceM?: number | null;
 }) {
   const ids = useMemo(() => robots.map((robot) => robot.id), [robots]);
   const fleet = useFleet(ids);
@@ -467,6 +472,24 @@ export function MissionControl({
             );
           })}
           </section>
+          {bestDistanceM !== null ? (
+            <Link
+              href="/app/trips"
+              title="Longest trip so far, against the 3.9 km crossing. Opens Trips."
+              className="inline-flex min-h-11 shrink-0 items-center gap-2.5 border-2 border-ink bg-cream px-3 hover:bg-sun/40"
+            >
+              <span className="text-left leading-tight">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.1em]">Best so far</span>
+                <span className="font-display text-sm font-semibold tabular-nums">
+                  {(bestDistanceM / 1000).toFixed(2)} / {(MISSION_M / 1000).toFixed(1)} km
+                </span>
+              </span>
+              <span className="hidden h-2.5 w-16 border-2 border-ink bg-white/60 sm:block" aria-hidden="true">
+                <span className="block h-full bg-field" style={{ width: `${missionPercent(bestDistanceM)}%` }} />
+              </span>
+              <span className="text-sm font-semibold underline underline-offset-2">Trips</span>
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={() => setAdding((open) => !open)}

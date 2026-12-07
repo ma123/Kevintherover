@@ -86,6 +86,8 @@ class RobotCall(
     private val onError: (String) -> Unit,
     /** Short, human step of the call for the status line under the face. */
     private val onStage: (String) -> Unit = {},
+    /** The operator hung up on purpose (a bye for this call), unlike a dropped link. */
+    private val onBye: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -165,6 +167,7 @@ class RobotCall(
             }
             is ByeSignal -> {
                 if (message.session == session) {
+                    onBye()
                     hangup(sendBye = false)
                     onCommand(dev.kevintherover.robot.protocol.StopCommand)
                     setLink(false)

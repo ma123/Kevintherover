@@ -5,6 +5,7 @@ import { Kevin } from "@/components/Kevin";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Timeline } from "@/components/Timeline";
+import { PublicTrips } from "@/components/trips/PublicTrips";
 import { WaitlistForm } from "@/components/WaitlistForm";
 import { articlesInCluster, clusterCopy, clusterOrder } from "@/lib/articles";
 import { formatKm, mission, routePercent } from "@/lib/mission";
@@ -204,6 +205,7 @@ export default async function HomePage({
             to survive it.
           </p>
           <Timeline />
+          <PublicTrips />
         </section>
 
         <section className="mx-auto max-w-5xl px-4 py-12 md:py-16">

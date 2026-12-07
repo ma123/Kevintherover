@@ -28,6 +28,10 @@ import dev.kevintherover.robot.session.AppSecrets
 import dev.kevintherover.robot.session.createRobotClient
 import dev.kevintherover.robot.session.ensureRobotSession
 import dev.kevintherover.robot.telemetry.PhoneSensors
+import dev.kevintherover.robot.trip.TripRecorder
+import dev.kevintherover.robot.trip.TripSample
+import dev.kevintherover.robot.trip.TripStore
+import dev.kevintherover.robot.trip.TripUploader
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -113,6 +117,14 @@ class RobotRuntime(private val app: Application) {
     private var lastDriveAt = 0L
     private val driveLock = Any()
     private val mission = Mutex()
+    // Trips: written on their own IO coroutine, uploaded when there is internet.
+    private val tripStore = TripStore(app.filesDir)
+    private val tripUploader = TripUploader(app, tripStore, client = { client }, callLive = { linkLive })
+    private val trips = TripRecorder(tripStore, onFinished = { tripUploader.kick() })
+
+    init {
+        tripUploader.start()
+    }
 
     fun wake() {
         if (userStopped) {
@@ -153,7 +165,7 @@ class RobotRuntime(private val app: Application) {
                 setStandby(true)
                 // Tell mission control first, so it hangs up instead of calling again.
                 signal?.setPower(POWER_STANDBY)
-                stopActive()
+                stopActive(tripEndedBy = "standby")
                 _ui.update {
                     it.copy(screen = Screen.Standby, expression = Expression.Sleeping, operator = "On standby", message = null)
                 }
@@ -220,6 +232,8 @@ class RobotRuntime(private val app: Application) {
             try {
                 val supabase = client ?: createRobotClient(app, secrets).also { client = it }
                 ensureRobotSession(supabase)
+                // Trips recorded offline go up once the session works again.
+                tripUploader.kick()
                 val row = registerDevice(supabase)
                 _ui.update { it.copy(message = null) }
                 mission.withLock {
@@ -335,6 +349,7 @@ class RobotRuntime(private val app: Application) {
                 Log.e(TAG, text)
                 showMessage(text)
             },
+            onBye = { trips.bye(System.currentTimeMillis()) },
             onStage = { stage ->
                 callStage = stage
                 val failed = listOf("no route", "failed", "lost").any { it in stage }
@@ -360,7 +375,8 @@ class RobotRuntime(private val app: Application) {
         }
     }
 
-    private suspend fun stopActive() {
+    private suspend fun stopActive(tripEndedBy: String = "off") {
+        trips.stop(System.currentTimeMillis(), tripEndedBy)
         safetyJob?.cancel()
         telemetryJob?.cancel()
         talkJob?.cancel()
@@ -446,6 +462,7 @@ class RobotRuntime(private val app: Application) {
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
+            missionId?.let { robotId -> trips.tick(robotId, tripSample(message)) }
             val now = SystemClock.elapsedRealtime()
             if (linkLive) {
                 lastOperatorAt = now
@@ -464,6 +481,31 @@ class RobotRuntime(private val app: Application) {
             }
             delay(1_000)
         }
+    }
+
+    /** This second of the trip, from the telemetry just sent. Cheap: no new sensor reads. */
+    private fun tripSample(message: TelemetryMessage): TripSample {
+        val gps = message.gps?.takeIf { it.fix }
+        val board = message.board
+        val media = message.media
+        val drive = currentDrive()
+        return TripSample(
+            ts = message.ts,
+            lat = gps?.lat,
+            lon = gps?.lon,
+            gpsAccuracyM = gps?.acc?.takeIf { it > 0 },
+            gpsSpeedMps = gps?.speed,
+            heading = message.motion?.heading,
+            cmdL = drive?.first ?: 0,
+            cmdR = drive?.second ?: 0,
+            motorMv = board?.takeIf { it.ble == "connected" && it.motorMv > 0 }?.motorMv,
+            phoneBatteryPct = message.phone?.battery,
+            phoneTempC = message.phone?.batteryTempC,
+            rttMs = media?.rttMs?.takeIf { linkLive && it > 0 },
+            lossPct = media?.lossPct?.takeIf { linkLive },
+            bleState = board?.ble ?: "off",
+            link = linkLive,
+        )
     }
 
     private suspend fun talkLoop() {

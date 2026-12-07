@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  bestDistance,
+  duration,
+  km,
+  kmhFromMps,
+  linkDropsOf,
+  missionPercent,
+  normalizeNote,
+  normalizeTripId,
+  routeOf,
+  seriesOf,
+  volts,
+} from "./trips.ts";
+
+describe("trips", () => {
+  it("formats distance, speed, time, and voltage", () => {
+    assert.equal(km(1234.5), "1.23 km");
+    assert.equal(km(-5), "0.00 km");
+    assert.equal(kmhFromMps(1), "3.6 km/h");
+    assert.equal(duration(45), "45 s");
+    assert.equal(duration(723), "12 min 03 s");
+    assert.equal(duration(3900), "1 h 05 min");
+    assert.equal(volts(7420), "7.42 V");
+    assert.equal(volts(null), "–");
+  });
+
+  it("measures progress toward the 3.9 km mission", () => {
+    assert.equal(missionPercent(0), 0);
+    assert.equal(missionPercent(1950), 50);
+    assert.equal(missionPercent(9999), 100);
+    assert.equal(missionPercent(Number.NaN), 0);
+    assert.equal(bestDistance([{ distance_m: 120 }, { distance_m: 840.2 }, { distance_m: 3 }]), 840.2);
+    assert.equal(bestDistance([]), 0);
+  });
+
+  it("builds the route and skips seconds without a position", () => {
+    assert.deepEqual(
+      routeOf([
+        { lat: 48, lon: 17 },
+        { lat: null, lon: null },
+        { lat: 48.1, lon: 17.1 },
+      ]),
+      [
+        [48, 17],
+        [48.1, 17.1],
+      ],
+    );
+  });
+
+  it("puts link drops at the last known position", () => {
+    const drops = linkDropsOf([
+      { ts: "2026-12-07T10:00:00Z", lat: 48, lon: 17, link_live: true },
+      { ts: "2026-12-07T10:00:01Z", lat: null, lon: null, link_live: false },
+      { ts: "2026-12-07T10:00:02Z", lat: 48.1, lon: 17.1, link_live: false },
+      { ts: "2026-12-07T10:00:03Z", lat: 48.2, lon: 17.2, link_live: true },
+      { ts: "2026-12-07T10:00:04Z", lat: 48.3, lon: 17.3, link_live: false },
+    ]);
+    assert.deepEqual(drops, [
+      { ts: "2026-12-07T10:00:01Z", lat: 48, lon: 17 },
+      { ts: "2026-12-07T10:00:04Z", lat: 48.3, lon: 17.3 },
+    ]);
+  });
+
+  it("thins long series but keeps the dips", () => {
+    const points = Array.from({ length: 5000 }, (_, i) => ({ ts: new Date(Date.UTC(2026, 11, 7, 10, 0, i)).toISOString() }));
+    const values = points.map((_, i) => (i === 2345 ? 5000 : 7400));
+    const series = seriesOf(points, (i) => values[i] ?? null, 600);
+    assert.ok(series.length <= 620, `got ${series.length}`);
+    assert.ok(series.some((point) => point.v === 5000), "the dip was lost");
+    assert.equal(series[0]?.t, 0);
+    for (let i = 1; i < series.length; i += 1) assert.ok(series[i]!.t >= series[i - 1]!.t);
+    assert.deepEqual(seriesOf(points.slice(0, 3), (i) => (i === 1 ? null : i)), [
+      { t: 0, v: 0 },
+      { t: 2, v: 2 },
+    ]);
+  });
+
+  it("cleans notes and trip ids", () => {
+    assert.equal(normalizeNote("  First field test "), "First field test");
+    assert.equal(normalizeNote("   "), null);
+    assert.throws(() => normalizeNote("a".repeat(501)));
+    assert.throws(() => normalizeNote("bad\u0007bell"));
+    assert.equal(normalizeTripId(" D1111111-1111-4111-8111-111111111111 "), "d1111111-1111-4111-8111-111111111111");
+    assert.equal(normalizeTripId("nope"), null);
+  });
+});

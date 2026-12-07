@@ -12,11 +12,14 @@ Apply the migration once. Then work through the dashboard settings. The local CL
 
 ## 2. Apply the migration
 
-The file is `supabase/migrations/20261128180000_phase1_robots_and_waitlist.sql`.
+The files are in `supabase/migrations/`, applied in name order:
+
+- `20261128180000_phase1_robots_and_waitlist.sql`: robots, waitlist, pairing, Realtime.
+- `20261207120000_trips.sql`: trips (section 13).
 
 Use one of these, not both, or the second run will fail because the tables already exist.
 
-**SQL editor.** Dashboard → **SQL** → New query → paste the file → Run.
+**SQL editor.** Dashboard → **SQL** → New query → paste each file, in order → Run.
 
 **CLI.** Install the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), then from the repo root:
 
@@ -190,13 +193,13 @@ In the dashboard:
 
 `anon` cannot call the functions and cannot read either table. A signed-in phone can register itself and can open only its own `robot:<id>` channel. A signed-in operator can claim a live code, rename, delete, and open that same channel. A signed-in stranger can do none of those.
 
-To replay those checks on a local Postgres, without the Supabase CLI:
+To replay those checks, and the trip rules in section 13, on a local Postgres, without the Supabase CLI:
 
 ```bash
 supabase/tests/run.sh
 ```
 
-The script creates a throwaway database, applies a small stand-in for Auth and Realtime, applies the migration, and asserts the privileges and the pairing rules. It needs a local Postgres superuser named `postgres`. It does not connect to your hosted project.
+The script creates a throwaway database, applies a small stand-in for Auth and Realtime, applies every migration, and asserts the privileges and the pairing rules. It needs a local Postgres superuser named `postgres`. It does not connect to your hosted project.
 
 ## 9. Web app
 
@@ -219,7 +222,8 @@ Routes:
 - `/articles` and `/articles/<slug>` are the notes under that trip: an old phone as a security camera, the same phone as a mobile robot, and how the link works. `/robots.txt` and `/sitemap.xml` list those pages and leave `/app`, `/login`, `/dev`, `/api`, and `/auth` out of the index.
 - `/login` sends a magic link or starts Google, both with PKCE.
 - `/auth/callback` exchanges the code, then sends the operator to `/app`.
-- `/app` is mission control. It lists that operator's robots, pairs them, and drives the ones that are online. An anonymous session is sent back to `/login` and never sees the page.
+- `/app` is mission control. It lists that operator's robots, pairs them, and drives the ones that are online. An anonymous session is sent back to `/login` and never sees the page. It shows the best distance so far against the 3.9 km crossing.
+- `/app/trips` lists the operator's trips: date, distance, duration, average speed, lowest motor-pack voltage, link drops, a public switch, and a note. `/app/trips/<id>` shows the route, speed and motor-pack charts, where the link dropped, and progress toward 3.9 km.
 - `GET /api/ice` requires `Authorization: Bearer <supabase access token>`. It works for an operator and for a robot's anonymous user. With both Cloudflare variables set, it returns short-lived TURN credentials (ttl 86400). With either variable missing, it returns only `stun:stun.cloudflare.com:3478`. If Cloudflare is configured and the call fails, the route returns 502.
 - `/dev/robot` exists only in `next dev`. It is a second browser tab that pretends to be the phone.
 
@@ -237,7 +241,7 @@ Anonymous sign-ins have to be on, and CAPTCHA has to be off. Then:
 4. Type the 6-character code into Add robot.
 5. Click the robot. The picture starts small, then jumps to the stage. WASD drives, Shift boosts, Space stops, Esc stops everything. Hold T, or hold the talk button, the first time you want to speak. Unmute Kevin to hear the phone.
 
-On localhost the two tabs can usually connect without TURN. The map uses OpenStreetMap tiles, so the browser has to be allowed to load `tile.openstreetmap.org`. The simulator's position is invented, starting in western Slovakia, and it moves when you drive. Nothing it reports is stored in the database.
+On localhost the two tabs can usually connect without TURN. The simulator does not record trips; only the phone does. The map uses OpenStreetMap tiles, so the browser has to be allowed to load `tile.openstreetmap.org`. The simulator's position is invented, starting in western Slovakia, and it moves when you drive. Nothing it reports is stored in the database.
 
 ## 11. Android app
 
@@ -311,3 +315,19 @@ arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm
 ```
 
 The second one is the old bootloader. Upload with `arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old firmware/arduino-hm10`, using the port the Nano actually enumerates. With no `D` or `S` for 400 ms the motors coast. `B <mV>` goes back to the phone once a second.
+
+## 13. Trips
+
+Every mission is a trip: the phone logs one sample a second while an operator call is live, keeps it in its own storage, and uploads it when it ends and the phone has internet. Start and end rules, the sample fields, the distance filter, and the upload are in [protocol.md](protocol.md#trips).
+
+The migration `20261207120000_trips.sql` adds:
+
+- `public.trips`: one row per trip. The phone makes the id, so a retried upload updates the same row. The owner can read, delete, and change `is_public` and `note`; nothing else.
+- `public.trip_points`: one row per second, primary key `(trip_id, ts)`. The owner can read them. Deleting a trip or the robot deletes its points.
+- `record_trip(p_trip jsonb)` and `record_trip_points(p_trip_id uuid, p_points jsonb)`: the only way to write. Only the phone of a paired robot can call them (its anonymous session, the same one it uses for `register_device`), and only for its own trips. Up to 1000 points per call; a point already stored is skipped.
+- `public_trip_route(p_trip_id uuid)`: the route of a public trip without its first and last 150 m and without points less accurate than 25 m. Anyone can call it, signed in or not.
+
+Public trips: anyone, including `anon`, can read the summary row of a trip whose `is_public` is true, without `robot_id`. Raw points of a public trip are not readable through the Data API; the public site uses `public_trip_route()` instead, so the start and end, usually home, stay private. The landing page shows the latest three public trips under the timeline, cached for five minutes.
+
+Storage on the phone is small: an hour is 3600 lines, about 0.7 MB. Files stay until the upload is confirmed, so trips driven far from any network wait on the phone and go up the next time it has internet and no call is live.
+

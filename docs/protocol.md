@@ -1,6 +1,6 @@
 # Protocol
 
-This is the wire contract between mission control, the phone, and the motor board. The TypeScript shapes live in `web/lib/protocol.ts`. The phone mirrors them in `android/app/src/main/java/dev/kevintherover/robot/protocol/Wire.kt`. Robot-reported numbers are for the live call only. They are not written into the database.
+This is the wire contract between mission control, the phone, and the motor board. The TypeScript shapes live in `web/lib/protocol.ts`. The phone mirrors them in `android/app/src/main/java/dev/kevintherover/robot/protocol/Wire.kt`. Robot-reported numbers are for the live call. The one exception is trips: the phone logs one sample a second of each mission and uploads it when it ends (see Trips, at the end).
 
 ## Signaling
 
@@ -174,3 +174,34 @@ Mission control subscribes to every owned robot and places a call when that robo
 One operator window drives a robot at a time. While its control channel is open, the phone answers any other offer with `bye` and `reason: "busy"`; that window shows "Busy elsewhere", asks again every 15 s, and offers "Take over here". A take-over offer carries `takeover: true`: the phone sends `bye` with `reason: "replaced"` to the old session and accepts the new one. The old window treats `replaced` like `busy`. Pages send `bye` on `pagehide`, so a reload frees the robot at once.
 
 Switching the robot on stage sends `stop` to the robot leaving it, turns its microphone off, and detaches the operator's microphone from every robot but the one on stage. Drive input to the new robot starts only after every key, stick, and gamepad axis is back at rest. Reconnect waits 1s, then 2s, 4s, 8s, and then 15s, with a new session id each time. Going offline closes the peer connection and sends `bye`.
+
+## Trips
+
+A trip is one mission. The phone records it on its own storage, so it works with no internet in the field, and uploads it later. Mission control does not send anything for trips; nothing on the data channel or the board lines changes.
+
+Start and end:
+
+- A trip starts the first second an operator call is live while the phone is awake.
+- A link that drops and comes back is the same trip; the drop is in the samples.
+- A `bye` ends the trip at the bye, unless a new call is live within 60 s (a page reload).
+- Standby or off ends it at once. With no live call for 10 minutes it ends at the last live second.
+- A trip still open when the app starts again (a crash, a dead battery) ends at its last sample.
+
+Samples, once a second, taken from the telemetry the phone already sends (no extra sensor or GPS wakeups). One JSON object per line in `files/trips/active/<trip id>.jsonl`, flushed every 5 s:
+
+```json
+{ "ts": 1765101600000, "lat": 48.1, "lon": 17.1, "gps_accuracy_m": 4.5, "gps_speed_mps": 1.1, "heading": 92,
+  "cmd_l": 60, "cmd_r": 60, "motor_mv": 7400, "phone_battery_pct": 81, "phone_temp_c": 31.5,
+  "rtt_ms": 90, "loss_pct": 0.4, "ble_state": "connected", "link": true }
+```
+
+`ts` is epoch milliseconds. A missing reading is left out: no fresh GPS fix (older than 10 s), no board, no call. `cmd_l`/`cmd_r` are the wheels the operator asked for in that second, 0 when nobody drives. `link` is whether the call was live.
+
+Summary, worked out on the phone:
+
+- Distance: the sum of GPS segments. A point is skipped when it has no fix or is less accurate than 25 m, when the step from the last counted point is faster than 10 m/s (a jump), or shorter than 3 m (standing-still wander).
+- Moving time: segments of at least 0.3 m/s. Average speed: distance in those segments over moving time. Max speed: the fastest counted segment.
+- `min_motor_mv`: the lowest `B` reading. `link_drops`: changes from live to not live, without the final hangup of a trip that ended with a bye.
+
+Upload, when the trip has ended and no call is live: `record_trip(p_trip)` with the summary, then `record_trip_points(p_trip_id, p_points)` in batches of 500. Both are idempotent: the trip id is made on the phone, and points are keyed by `(trip_id, ts)`. The files stay on the phone until every batch is confirmed; progress is saved after each batch. A failure retries after 10 s, 30 s, 1 min, 2 min, then every 5 min, and sooner when a network comes up. `heading` and `ble_state` stay on the phone.
+

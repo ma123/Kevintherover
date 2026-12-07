@@ -9,6 +9,8 @@ export type Robot = {
   created_at: string;
 };
 
+import type { PublicPoint, TripPoint, TripRow } from "./trips.ts";
+
 export type Database = {
   public: {
     Tables: {
@@ -25,6 +27,21 @@ export type Database = {
         Update: {
           name?: string;
         };
+        Relationships: [];
+      };
+      trips: {
+        Row: TripRow & { robot_id: string; created_at: string };
+        Insert: never;
+        Update: {
+          is_public?: boolean;
+          note?: string | null;
+        };
+        Relationships: [];
+      };
+      trip_points: {
+        Row: TripPoint & { trip_id: string };
+        Insert: never;
+        Update: never;
         Relationships: [];
       };
       waitlist: {
@@ -52,6 +69,10 @@ export type Database = {
       claim_robot: {
         Args: { p_code: string };
         Returns: string;
+      };
+      public_trip_route: {
+        Args: { p_trip_id: string };
+        Returns: PublicPoint[];
       };
       register_device: {
         Args: { p_name?: string };
