@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Blocks, Inline } from "@/components/articles/ArticleBody";
 import { JsonLd } from "@/components/JsonLd";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ToolBody } from "@/components/tools/ToolBody";
 import { articleBySlug, articlePath } from "@/lib/articles";
 import { siteName } from "@/lib/site";
-import { toolBySlug, toolGroups, toolJsonLd, toolPath, tools } from "@/lib/tools";
+import { toolBySlug, toolGroups, toolGuide, toolJsonLd, toolPath, tools } from "@/lib/tools";
 
 export const dynamicParams = false;
 
@@ -41,6 +42,7 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
   const tool = toolBySlug(slug);
   if (!tool) notFound();
   const related = tool.related.map((item) => articleBySlug(item)).filter((item) => item !== undefined);
+  const guide = toolGuide(tool.slug);
   const others = tools.filter((other) => other.slug !== tool.slug && other.group === tool.group).slice(0, 4);
 
   return (
@@ -66,10 +68,38 @@ export default async function ToolPage({ params }: { params: Promise<{ slug: str
           </div>
         </section>
 
+        {guide ? (
+          <section aria-label="How this calculator works" className="mx-auto max-w-3xl px-4 pb-14 print:hidden">
+            {guide.sections.map((section) => (
+              <div key={section.heading} className="mt-10 first:mt-0">
+                <h2 className="font-display text-2xl font-semibold tracking-tight md:text-3xl">{section.heading}</h2>
+                <div className="mt-4 space-y-5 text-lg leading-relaxed">
+                  <Blocks blocks={section.body} />
+                </div>
+              </div>
+            ))}
+            {guide.faq.length ? (
+              <div className="mt-10">
+                <h2 className="font-display text-2xl font-semibold tracking-tight md:text-3xl">Questions</h2>
+                <dl className="mt-4 divide-y-2 divide-ink border-y-2 border-ink">
+                  {guide.faq.map((entry) => (
+                    <div key={entry.q} className="py-4">
+                      <dt className="font-display text-lg font-semibold">{entry.q}</dt>
+                      <dd className="mt-1 text-lg leading-relaxed">
+                        <Inline text={entry.a} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
         <section className="border-y-2 border-ink bg-field text-cream print:hidden">
           <div className="mx-auto grid max-w-5xl gap-10 px-4 py-12 md:grid-cols-2">
             <div>
-              <h2 className="font-display text-3xl font-semibold tracking-tight">The notes behind it</h2>
+              <h2 className="font-display text-3xl font-semibold tracking-tight">The guides behind it</h2>
               <ul className="mt-6 grid gap-4">
                 {related.map((article) => (
                   <li key={article.slug} className="border-2 border-cream p-4">

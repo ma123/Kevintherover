@@ -1,4 +1,7 @@
 import { absoluteUrl, siteName } from "../site.ts";
+import { toolGuides, type ToolGuide } from "./guides.ts";
+
+export type { ToolGuide } from "./guides.ts";
 
 /**
  * The /tools pages. Each one is a small calculator with its own URL, title,
@@ -41,7 +44,7 @@ export const tools: readonly Tool[] = [
     description:
       "How long a motor pack lasts and how far a small robot gets on it. Enter capacity, motors, current, and speed, and see if it reaches 3.9 km.",
     intro: "Usable capacity divided by what the motors and the board pull. Then times the speed.",
-    related: ["separate-battery-for-the-motors", "how-far-a-small-robot-can-go", "charge-both-packs-the-night-before"],
+    related: ["separate-battery-for-the-motors", "hallway-first-then-the-yard", "decide-the-abort-before-you-start"],
   },
   {
     slug: "robot-speed-from-wheel-size",
@@ -51,7 +54,7 @@ export const tools: readonly Tool[] = [
     description:
       "Turn wheel diameter and gearmotor rpm into km/h, and see how long a 3.9 km crossing would take. Compare toy car wheels with bigger ones.",
     intro: "One turn of the wheel moves the robot one circumference. The rest is rpm and load.",
-    related: ["why-my-robot-moves-so-slowly", "toy-car-wheels-on-a-robot", "wheels-that-are-too-small"],
+    related: ["toy-car-wheels-on-a-robot", "phone-robot-troubleshooting", "teach-a-skid-steer-robot-to-turn"],
   },
   {
     slug: "video-delay-stopping-distance",
@@ -61,7 +64,7 @@ export const tools: readonly Tool[] = [
     description:
       "Speed times video delay, your reaction, and the stop's trip back. See how many centimetres a robot moves before you can see and stop it.",
     intro: "The picture is late. This is how late, in centimetres of floor.",
-    related: ["steer-late-on-purpose", "what-stop-does", "wheels-stop-when-the-call-drops"],
+    related: ["drive-a-robot-from-a-browser", "wheels-stop-when-the-call-drops", "how-much-data-a-watch-uses"],
   },
   {
     slug: "arduino-battery-voltage-divider",
@@ -71,7 +74,7 @@ export const tools: readonly Tool[] = [
     description:
       "Pick two resistors to read a motor battery on an Arduino analog pin. Checks the pin stays under 5 V and gives the factor for the sketch.",
     intro: "The same maths as Kevin's 30k / 10k divider on A0. Change the values for your pack.",
-    related: ["robot-does-not-move-check-the-battery", "a-high-pack-is-too-much-for-the-nano", "arduino-nano-motor-board"],
+    related: ["phone-robot-troubleshooting", "separate-battery-for-the-motors", "arduino-nano-motor-board"],
   },
   {
     slug: "motor-driver-fuse-and-wire-picker",
@@ -81,7 +84,7 @@ export const tools: readonly Tool[] = [
     description:
       "Which motor driver fits your gearmotors and pack: L9110S, DRV8833, TB6612, L298N, or BTS7960. Plus the fuse and the wire gauge to match.",
     intro: "Running current decides the driver. The fuse decides the wire.",
-    related: ["a-fuse-on-the-motor-pack", "wire-for-the-motors-not-for-a-breadcrumb", "the-motor-driver-gets-hot"],
+    related: ["separate-battery-for-the-motors", "arduino-nano-motor-board"],
   },
   {
     slug: "robot-mobile-data-calculator",
@@ -91,7 +94,7 @@ export const tools: readonly Tool[] = [
     description:
       "How many megabytes a live robot or phone camera uses over a SIM. Pick the picture size and minutes, and get a data plan with a safe margin.",
     intro: "Bitrates from the project's own protocol: 150 kbps small, up to 1.5 Mbps sharp.",
-    related: ["a-long-trip-needs-a-sim", "how-much-data-a-watch-uses", "smaller-picture-on-a-thin-signal"],
+    related: ["how-much-data-a-watch-uses", "point-to-point-for-a-robot"],
   },
   {
     slug: "is-my-old-phone-good-enough",
@@ -101,7 +104,7 @@ export const tools: readonly Tool[] = [
     description:
       "Five questions about Android version, camera, microphone, Bluetooth, and battery. Find out if the phone in the drawer can be a camera or a robot.",
     intro: "Honest answers only. A swollen battery is a no for everything.",
-    related: ["which-old-phones-are-new-enough", "do-not-use-a-swollen-phone", "cracked-screen-still-a-camera"],
+    related: ["which-old-phones-are-new-enough", "phone-camera-heat-cold-and-battery-safety", "set-up-an-old-phone-as-a-camera"],
   },
   {
     slug: "phone-robot-parts-list",
@@ -111,7 +114,7 @@ export const tools: readonly Tool[] = [
     description:
       "A checklist of the parts for a phone-brained robot like Kevin. Tick, change quantities and prices, see the total, and save it as a PDF.",
     intro: "Prices are rough euro guesses. Put in what your shop really charges.",
-    related: ["cheap-phone-robot-parts", "smallest-phone-robot-body", "you-do-not-need-a-printer"],
+    related: ["cheap-phone-robot-parts", "3d-printed-body-for-a-phone-robot"],
   },
   {
     slug: "build-your-own-kevin",
@@ -121,7 +124,7 @@ export const tools: readonly Tool[] = [
     description:
       "Choose motors, wheels, a battery, and a driver for a phone robot. See its speed, range, cost, and whether it could cross 3.9 km of fields.",
     intro: "The other calculators in one place, with parts you can actually buy.",
-    related: ["mobile-robot-from-old-phone", "3d-printed-body-for-a-phone-robot", "tracks-or-wheels"],
+    related: ["mobile-robot-from-old-phone", "3d-printed-body-for-a-phone-robot", "toy-car-wheels-on-a-robot"],
   },
   {
     slug: "when-will-kevin-arrive",
@@ -131,7 +134,7 @@ export const tools: readonly Tool[] = [
     description:
       "Kevin has 3.9 km of Slovak fields to cross. Set a pace and driving days per week, and see when he would reach the next village.",
     intro: "Starts from the kilometres actually driven. Months are targets, robots slip.",
-    related: ["point-to-point-for-a-robot", "one-kilometre-is-the-rehearsal", "watch-the-crossing-live"],
+    related: ["point-to-point-for-a-robot", "decide-the-abort-before-you-start"],
   },
   {
     slug: "where-will-kevin-break-down",
@@ -141,7 +144,7 @@ export const tools: readonly Tool[] = [
     description:
       "Something will break on the way to the next village. Guess the kilometre, see what everyone else guessed, and watch the crossing to find out.",
     intro: "One guess per person. No email, no account. The guesses show up below.",
-    related: ["a-rescue-plan-for-a-stuck-plank", "grass-mud-and-ditches", "decide-the-abort-before-you-start"],
+    related: ["decide-the-abort-before-you-start", "walk-the-route-before-the-robot"],
   },
 ];
 
@@ -149,6 +152,10 @@ const bySlug = new Map(tools.map((tool) => [tool.slug, tool]));
 
 export function toolBySlug(slug: string): Tool | undefined {
   return bySlug.get(slug);
+}
+
+export function toolGuide(slug: string): ToolGuide | undefined {
+  return toolGuides[slug];
 }
 
 export function toolPath(tool: Pick<Tool, "slug">): string {

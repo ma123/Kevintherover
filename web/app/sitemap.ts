@@ -18,6 +18,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: absoluteUrl("/terms", origin), changeFrequency: "yearly", priority: 0.2 },
     ...articles.map((item) => ({
       url: absoluteUrl(articlePath(item), origin),
+      lastModified: item.updated,
       changeFrequency: "monthly" as const,
       priority: 0.6,
     })),

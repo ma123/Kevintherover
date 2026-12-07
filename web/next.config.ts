@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { articleRedirects } from "./lib/articles/redirects";
 
 /**
  * Baseline headers for every page. frame-ancestors / X-Frame-Options keep another
@@ -15,6 +16,14 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async redirects() {
+    // 156 short notes were merged into longer guides. Old URLs land on the guide that absorbed them.
+    return Object.entries(articleRedirects).map(([from, to]) => ({
+      source: `/articles/${from}`,
+      destination: `/articles/${to}`,
+      permanent: true,
+    }));
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
