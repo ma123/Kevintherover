@@ -98,6 +98,9 @@ export function useFleet(robotIds: string[]) {
     setHear(on: boolean) {
       managerRef.current?.setHear(on);
     },
+    setTorch(on: boolean) {
+      managerRef.current?.setTorch(on);
+    },
     setFacing(facing: CameraFacing) {
       managerRef.current?.setFacing(facing);
     },

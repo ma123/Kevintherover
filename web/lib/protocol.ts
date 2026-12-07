@@ -79,6 +79,8 @@ export type StopCommand = { t: "stop" };
 export type CamCommand = { t: "cam"; facing: CameraFacing };
 export type QualityCommand = { t: "quality"; level: QualityLevel };
 export type MicCommand = { t: "mic"; on: boolean };
+/** The back camera's flash as a lamp. */
+export type TorchCommand = { t: "torch"; on: boolean };
 export type PingCommand = { t: "ping"; ts: number };
 /** Connect the phone to this Bluetooth device, picked from its nearby list. */
 export type BoardCommand = { t: "board"; id: string };
@@ -93,6 +95,7 @@ export type OperatorCommand =
   | CamCommand
   | QualityCommand
   | MicCommand
+  | TorchCommand
   | PingCommand
   | BoardCommand
   | BoardSearchCommand
@@ -152,6 +155,8 @@ export type MediaSample = {
   cam: CameraFacing;
   quality: QualityLevel;
   mic: boolean;
+  /** The lamp. Left out by a phone without a flash (or an older app): no light switch then. */
+  torch?: boolean;
   rttMs: number;
   bitrateKbps: number;
   fps: number;
@@ -291,6 +296,10 @@ export function parseOperatorCommand(value: unknown): OperatorCommand | null {
     const on = bool(value.on);
     return on === null ? null : { t: "mic", on };
   }
+  if (value.t === "torch") {
+    const on = bool(value.on);
+    return on === null ? null : { t: "torch", on };
+  }
   if (value.t === "ping") {
     const ts = num(value.ts);
     return ts === null ? null : { t: "ping", ts };
@@ -422,7 +431,10 @@ function mediaOf(value: unknown): MediaSample | undefined {
   ) {
     return undefined;
   }
-  return { cam, quality, mic, rttMs, bitrateKbps, fps, width, height, lossPct };
+  const sample: MediaSample = { cam, quality, mic, rttMs, bitrateKbps, fps, width, height, lossPct };
+  const torch = bool(value.torch);
+  if (torch !== null) sample.torch = torch;
+  return sample;
 }
 
 export function parseRobotMessage(value: unknown): RobotMessage | null {

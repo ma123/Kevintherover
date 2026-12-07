@@ -1,6 +1,7 @@
 package dev.kevintherover.robot.call
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -125,6 +126,12 @@ class RobotCall(
     @Volatile
     var micOn: Boolean = true
         private set
+    /** The back camera's flash, as the operator last asked. Off at the end of every call. */
+    @Volatile
+    var torchOn: Boolean = false
+        private set
+    /** Null until looked up; false on a phone whose back camera has no flash. */
+    private var backFlash: Pair<String, Boolean>? = null
     private var previousBytes = 0.0
     private var previousMs = 0L
     private var latestMedia = MediaSample(
@@ -241,6 +248,7 @@ class RobotCall(
                 cam = facing,
                 quality = quality,
                 mic = micOn,
+                torch = if (hasFlash()) torchOn else null,
                 rttMs = read.stats.rttMs,
                 bitrateKbps = read.stats.bitrateKbps,
                 fps = read.stats.fps,
@@ -366,6 +374,7 @@ class RobotCall(
                     }
                 }
                 is dev.kevintherover.robot.protocol.MicCommand -> scope.launch { mutex.withLock { setMic(command.on) } }
+                is dev.kevintherover.robot.protocol.TorchCommand -> scope.launch { mutex.withLock { setTorch(command.on) } }
                 is dev.kevintherover.robot.protocol.CamCommand -> scope.launch { mutex.withLock { switchFacing(command.facing) } }
                 is dev.kevintherover.robot.protocol.PingCommand -> sendJson(pongJson(command.ts).toString())
                 else -> Unit
@@ -602,6 +611,63 @@ class RobotCall(
         audioTrack?.setEnabled(on)
     }
 
+    private fun setTorch(on: Boolean) {
+        if (!hasFlash()) {
+            torchOn = false
+            if (on) onError("This phone has no light.")
+            return
+        }
+        torchOn = on
+        applyTorch()
+    }
+
+    /**
+     * Puts the lamp in the state asked for. A streaming back camera takes it in its capture
+     * request; a closed one (front camera on stage, small picture paused) through CameraManager.
+     * Opening a camera turns the lamp off, so this runs again on every session's first frame.
+     */
+    private fun applyTorch() {
+        val flash = backFlash ?: return
+        if (!flash.second) return
+        val back = when {
+            facing == "back" -> mainCamera
+            pipOn -> pipCamera
+            else -> null
+        }
+        if (back != null) {
+            if (!CaptureTorch.apply(back.capturer, torchOn) && torchOn) {
+                torchOn = false
+                onError("I couldn't turn the light on.")
+            }
+            return
+        }
+        val manager = appContext.getSystemService(CameraManager::class.java) ?: return
+        try {
+            manager.setTorchMode(flash.first, torchOn)
+        } catch (error: Exception) {
+            Log.e(TAG, "torch failed", error)
+            if (torchOn) {
+                torchOn = false
+                onError("I couldn't turn the light on.")
+            }
+        }
+    }
+
+    private fun hasFlash(): Boolean {
+        val known = backFlash
+        if (known != null) return known.second
+        val manager = appContext.getSystemService(CameraManager::class.java) ?: return false
+        val found = runCatching {
+            manager.cameraIdList.firstNotNullOfOrNull { id ->
+                val info = manager.getCameraCharacteristics(id)
+                val back = info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                if (back) id to (info.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true) else null
+            }
+        }.getOrNull() ?: ("" to false)
+        backFlash = found
+        return found.second
+    }
+
     private fun applyQuality(level: String) {
         val camera = mainCamera?.capturer
         val profile = captureProfile(level)
@@ -693,6 +759,8 @@ class RobotCall(
     }
 
     private fun releasePeer() {
+        val lampWasOn = torchOn
+        torchOn = false
         channel?.unregisterObserver()
         channel?.close()
         channel = null
@@ -714,6 +782,8 @@ class RobotCall(
         candidates.reset()
         previousBytes = 0.0
         previousMs = 0L
+        // Closing the camera put out a lamp it carried; one lit through CameraManager stays on.
+        if (lampWasOn) applyTorch()
         restoreAudioRoute()
         setLink(false)
     }
@@ -767,7 +837,10 @@ class RobotCall(
             Log.e(TAG, "camera frozen $errorDescription")
         }
         override fun onCameraOpening(cameraName: String?) = Unit
-        override fun onFirstFrameAvailable() = Unit
+        override fun onFirstFrameAvailable() {
+            // A new capture session starts dark; light it again if the operator wants the lamp.
+            scope.launch { mutex.withLock { if (torchOn) applyTorch() } }
+        }
         override fun onCameraClosed() = Unit
     }
 

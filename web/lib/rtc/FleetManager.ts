@@ -101,6 +101,11 @@ export class FleetManager {
     if (this.selected) this.connections.get(this.selected)?.setRobotMic(on);
   }
 
+  /** The lamp belongs to one robot: only the one on stage is switched. */
+  setTorch(on: boolean): void {
+    if (this.selected) this.connections.get(this.selected)?.setTorch(on);
+  }
+
   setFacing(facing: CameraFacing): void {
     this.facing = facing;
     if (this.selected) this.connections.get(this.selected)?.setCamera(facing);

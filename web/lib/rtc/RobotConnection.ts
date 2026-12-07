@@ -49,6 +49,7 @@ export class RobotConnection {
   private announced = false;
   private desired: QualityLevel = "thumb";
   private micOn = false;
+  private torchOn = false;
   private facing: CameraFacing = "back";
   private micTrack: MediaStreamTrack | null = null;
   private ptt = false;
@@ -126,6 +127,11 @@ export class RobotConnection {
   setRobotMic(on: boolean): void {
     this.micOn = on;
     this.sendCommand({ t: "mic", on });
+  }
+
+  setTorch(on: boolean): void {
+    this.torchOn = on;
+    this.sendCommand({ t: "torch", on });
   }
 
   setCamera(facing: CameraFacing): void {
@@ -318,6 +324,8 @@ export class RobotConnection {
     this.announced = true;
     this.sendCommand({ t: "quality", level: this.desired });
     this.sendCommand({ t: "mic", on: this.micOn });
+    // The phone puts the lamp out at the end of every call; a reconnect lights it again.
+    if (this.torchOn) this.sendCommand({ t: "torch", on: true });
     this.sendCommand({ t: "cam", facing: this.facing });
     this.startPing();
   }

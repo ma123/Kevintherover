@@ -86,6 +86,13 @@ describe("parseOperatorCommand", () => {
     assert.deepEqual(parseOperatorCommand({ t: "board_release" }), { t: "board_release" });
     assert.equal(clampDrive(Number.NaN), 0);
   });
+
+  it("reads the lamp", () => {
+    assert.deepEqual(parseOperatorCommand({ t: "torch", on: true }), { t: "torch", on: true });
+    assert.deepEqual(parseOperatorCommand({ t: "torch", on: false }), { t: "torch", on: false });
+    assert.equal(parseOperatorCommand({ t: "torch", on: "yes" }), null);
+    assert.equal(parseOperatorCommand({ t: "torch" }), null);
+  });
 });
 
 describe("parseRobotMessage", () => {
@@ -155,6 +162,14 @@ describe("parseRobotMessage", () => {
 
   it("reads the unusable-device event", () => {
     assert.deepEqual(parseRobotMessage({ t: "event", kind: "ble_unusable" }), { t: "event", kind: "ble_unusable" });
+  });
+
+  it("reads the lamp in media, and leaves it out for a phone without a flash", () => {
+    const media = { cam: "back", quality: "full", mic: true, rttMs: 20, bitrateKbps: 900, fps: 24, width: 1280, height: 720, lossPct: 0 };
+    const lit = parseRobotMessage({ t: "telemetry", ts: 1, media: { ...media, torch: true }, uptimeS: 1 });
+    assert.equal(lit?.t === "telemetry" ? lit.media?.torch : "missing", true);
+    const plain = parseRobotMessage({ t: "telemetry", ts: 1, media, uptimeS: 1 });
+    assert.equal(plain?.t === "telemetry" ? plain.media && "torch" in plain.media : "missing", false);
   });
 
   it("reads events and pongs", () => {

@@ -70,6 +70,8 @@ data object StopCommand : OperatorCommand
 data class CamCommand(val facing: String) : OperatorCommand
 data class QualityCommand(val level: String) : OperatorCommand
 data class MicCommand(val on: Boolean) : OperatorCommand
+/** The back camera's flash as a lamp. */
+data class TorchCommand(val on: Boolean) : OperatorCommand
 data class PingCommand(val ts: Long) : OperatorCommand
 
 /** Connect to this Bluetooth address, picked by the operator from the nearby list. */
@@ -162,6 +164,8 @@ data class MediaSample(
     val width: Int,
     val height: Int,
     val lossPct: Double,
+    /** The lamp: left out on a phone without a flash, so mission control hides the switch. */
+    val torch: Boolean? = null,
 )
 
 @Serializable
@@ -270,6 +274,7 @@ fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
         "cam" -> record.text("facing")?.takeIf { it == "front" || it == "back" }?.let { CamCommand(it) }
         "quality" -> record.text("level")?.takeIf { it == "thumb" || it == "full" }?.let { QualityCommand(it) }
         "mic" -> record.bool("on")?.let { MicCommand(it) }
+        "torch" -> record.bool("on")?.let { TorchCommand(it) }
         "ping" -> record.num("ts")?.let { PingCommand(it.toLong()) }
         "board_search" -> BoardSearchCommand
         "board_release" -> BoardReleaseCommand

@@ -2,6 +2,7 @@ package dev.kevintherover.robot.protocol
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -39,6 +40,22 @@ class WireTest {
         assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"board"}""")))
         assertEquals(BoardSearchCommand, parseOperatorCommand(Json.parseToJsonElement("""{"t":"board_search"}""")))
         assertEquals(BoardReleaseCommand, parseOperatorCommand(Json.parseToJsonElement("""{"t":"board_release"}""")))
+    }
+
+    @Test
+    fun readsTheLamp() {
+        assertEquals(TorchCommand(true), parseOperatorCommand(Json.parseToJsonElement("""{"t":"torch","on":true}""")))
+        assertEquals(TorchCommand(false), parseOperatorCommand(Json.parseToJsonElement("""{"t":"torch","on":false}""")))
+        assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"torch","on":"yes"}""")))
+        assertNull(parseOperatorCommand(Json.parseToJsonElement("""{"t":"torch"}""")))
+    }
+
+    @Test
+    fun leavesTheLampOutWithoutAFlash() {
+        val media = MediaSample("back", "full", true, 20, 900, 24, 1280, 720, 0.0)
+        assertFalse("torch" in ProtocolJson.encodeToJsonElement(media).jsonObject)
+        val lit = ProtocolJson.encodeToJsonElement(media.copy(torch = true)).jsonObject
+        assertEquals(true, lit["torch"]?.jsonPrimitive?.booleanOrNull)
     }
 
     @Test
