@@ -10,7 +10,7 @@ import { WaitlistForm } from "@/components/WaitlistForm";
 import { articlesInCluster, clusterCopy, clusterOrder } from "@/lib/articles";
 import { formatKm, mission, routePercent } from "@/lib/mission";
 import { homeDescription, homeTitle, siteName, websiteJsonLd } from "@/lib/site";
-import { socials } from "@/lib/social";
+import { buildGuide, socials } from "@/lib/social";
 import { latestTape, nextEpisode } from "@/lib/timeline";
 import { toolPath, tools } from "@/lib/tools";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
@@ -238,6 +238,24 @@ export default async function HomePage({
               </li>
             ))}
           </ul>
+          <a
+            href={buildGuide.href}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="mt-3 flex flex-col gap-3 border-2 border-ink bg-mint p-5 hover:bg-ink hover:text-cream sm:flex-row sm:items-center sm:justify-between"
+          >
+            <span>
+              <span className="block text-xs font-semibold uppercase tracking-[0.14em]">
+                Build your own · {buildGuide.name}
+              </span>
+              <span className="mt-1 block font-display text-xl font-semibold">{buildGuide.title}</span>
+              <span className="mt-2 block text-sm leading-relaxed">
+                The whole build, step by step: parts list, wiring, the Nano, and pairing with
+                mission control. A new step lands with each episode.
+              </span>
+            </span>
+            <span className="shrink-0 text-sm font-semibold">Read the guide →</span>
+          </a>
         </section>
 
         <section className="mx-auto max-w-5xl px-4 pb-12 md:pb-16" aria-labelledby="tools-heading">
