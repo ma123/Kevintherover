@@ -20,4 +20,9 @@ export const socials = [
     handle: "@Marek94097851",
     href: "https://x.com/Marek94097851",
   },
+  {
+    name: "Instructables",
+    handle: "Build guide",
+    href: "https://www.instructables.com/Kevin-the-Rover-Turn-an-Old-Phone-Into-an-LTE-Cont",
+  },
 ] as const;
