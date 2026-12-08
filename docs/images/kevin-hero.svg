@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="t d">
+  <title id="t">Kevin the Rover</title>
+  <desc id="d">Kevin, an old phone with a mint smiling face and a cracked corner, rides a wobbly 3D-printed body on four toy wheels across Slovak fields towards the next village, 3.9 km away.</desc>
+  <defs>
+    <clipPath id="screen"><rect x="520" y="138" width="150" height="290" rx="14"/></clipPath>
+  </defs>
+
+  <!-- sky -->
+  <rect width="1280" height="640" fill="#f4efe4"/>
+  <circle cx="1110" cy="120" r="58" fill="#f2c14e"/>
+  <g stroke="#f2c14e" stroke-width="8" stroke-linecap="round">
+    <line x1="1110" y1="30" x2="1110" y2="44"/><line x1="1110" y1="196" x2="1110" y2="210"/>
+    <line x1="1020" y1="120" x2="1034" y2="120"/><line x1="1186" y1="120" x2="1200" y2="120"/>
+    <line x1="1046" y1="56" x2="1056" y2="66"/><line x1="1164" y1="174" x2="1174" y2="184"/>
+    <line x1="1174" y1="56" x2="1164" y2="66"/><line x1="1056" y1="174" x2="1046" y2="184"/>
+  </g>
+
+  <!-- far hills and the village -->
+  <path d="M0 400 C 180 340, 360 360, 520 380 S 900 330, 1280 360 L1280 640 L0 640 Z" fill="#5c8a4e" opacity="0.55"/>
+  <g transform="translate(980 300)">
+    <rect x="0" y="40" width="46" height="40" fill="#f4efe4" stroke="#141414" stroke-width="4"/>
+    <path d="M-6 42 L23 16 L52 42 Z" fill="#c8743a" stroke="#141414" stroke-width="4" stroke-linejoin="round"/>
+    <rect x="60" y="10" width="26" height="70" fill="#f4efe4" stroke="#141414" stroke-width="4"/>
+    <path d="M56 12 L73 -22 L90 12 Z" fill="#2e5e3e" stroke="#141414" stroke-width="4" stroke-linejoin="round"/>
+    <line x1="73" y1="-22" x2="73" y2="-40" stroke="#141414" stroke-width="4"/>
+    <line x1="65" y1="-32" x2="81" y2="-32" stroke="#141414" stroke-width="4"/>
+    <rect x="100" y="46" width="40" height="34" fill="#f4efe4" stroke="#141414" stroke-width="4"/>
+    <path d="M94 48 L120 26 L146 48 Z" fill="#c8743a" stroke="#141414" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+
+  <!-- near field -->
+  <path d="M0 470 C 220 430, 520 450, 760 440 S 1100 420, 1280 440 L1280 640 L0 640 Z" fill="#5c8a4e"/>
+  <path d="M0 540 C 300 510, 700 530, 1280 500 L1280 640 L0 640 Z" fill="#2e5e3e"/>
+
+  <!-- the route -->
+  <path d="M760 520 C 860 500, 900 450, 1000 420 S 1060 392, 1050 382" fill="none" stroke="#f4efe4" stroke-width="7" stroke-dasharray="18 14" stroke-linecap="round"/>
+  <g transform="translate(1000 470)">
+    <rect x="-58" y="-26" width="116" height="40" rx="6" fill="#f2c14e" stroke="#141414" stroke-width="4"/>
+    <text x="0" y="3" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="22" font-weight="800" fill="#141414">3.9 km</text>
+  </g>
+
+  <!-- grass tufts -->
+  <g stroke="#2e5e3e" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M120 500 l8 -22 M132 500 l0 -28 M144 500 l-8 -22"/>
+    <path d="M330 492 l8 -20 M342 492 l0 -26 M354 492 l-8 -20"/>
+    <path d="M900 496 l8 -20 M912 496 l0 -26 M924 496 l-8 -20"/>
+  </g>
+
+  <g transform="translate(150 0)">
+  <!-- shadow -->
+  <ellipse cx="596" cy="560" rx="170" ry="16" fill="#141414" opacity="0.25"/>
+
+  <!-- body: a wobbly printed deck -->
+  <g transform="rotate(-2 596 490)">
+    <path d="M440 448 L752 444 Q 760 444 760 452 L758 512 Q 758 520 750 520 L444 524 Q 436 524 436 516 L434 456 Q 434 448 440 448 Z" fill="#f4efe4" stroke="#141414" stroke-width="6"/>
+    <g stroke="#141414" stroke-width="2.5" opacity="0.35">
+      <line x1="446" y1="466" x2="748" y2="462"/><line x1="446" y1="480" x2="748" y2="476"/>
+      <line x1="446" y1="494" x2="748" y2="490"/><line x1="446" y1="508" x2="748" y2="504"/>
+    </g>
+    <!-- the motor board peeking out -->
+    <rect x="470" y="430" width="70" height="20" rx="3" fill="#2e5e3e" stroke="#141414" stroke-width="4"/>
+    <circle cx="486" cy="440" r="3" fill="#f2c14e"/>
+    <!-- phone clamp -->
+    <rect x="574" y="414" width="44" height="36" fill="#f2c14e" stroke="#141414" stroke-width="5"/>
+  </g>
+
+  <!-- the phone: Kevin's head -->
+  <g transform="rotate(-3 595 280)">
+    <rect x="508" y="120" width="174" height="326" rx="26" fill="#141414"/>
+    <rect x="520" y="138" width="150" height="290" rx="14" fill="#9fe3c9"/>
+    <g clip-path="url(#screen)">
+      <polyline points="652,130 632,196 654,228 640,276 648,300" fill="none" stroke="#ffffff" stroke-width="3"/>
+      <line x1="632" y1="196" x2="606" y2="206" stroke="#ffffff" stroke-width="3"/>
+      <line x1="654" y1="228" x2="676" y2="240" stroke="#ffffff" stroke-width="3"/>
+    </g>
+    <rect x="555" y="256" width="24" height="50" rx="12" fill="#141414"/>
+    <rect x="611" y="256" width="24" height="50" rx="12" fill="#141414"/>
+    <circle cx="561" cy="266" r="4.5" fill="#ffffff"/>
+    <circle cx="617" cy="266" r="4.5" fill="#ffffff"/>
+    <ellipse cx="545" cy="326" rx="12" ry="7" fill="#c8743a" opacity="0.45"/>
+    <ellipse cx="645" cy="326" rx="12" ry="7" fill="#c8743a" opacity="0.45"/>
+    <path d="M556 324 Q 595 358 634 324" fill="none" stroke="#141414" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="595" cy="130" r="4" fill="#3a3a3a"/>
+  </g>
+
+  <!-- signal waves: the SIM lifeline -->
+  <g fill="none" stroke="#141414" stroke-width="6" stroke-linecap="round">
+    <path d="M700 150 q 22 22 0 44"/>
+    <path d="M722 132 q 40 40 0 80"/>
+  </g>
+
+  <!-- four toy wheels -->
+  <g>
+    <circle cx="470" cy="528" r="34" fill="#141414"/><circle cx="470" cy="528" r="12" fill="#f2c14e"/>
+    <circle cx="556" cy="530" r="34" fill="#141414"/><circle cx="556" cy="530" r="12" fill="#f2c14e"/>
+    <circle cx="640" cy="528" r="34" fill="#141414"/><circle cx="640" cy="528" r="12" fill="#f2c14e"/>
+    <circle cx="724" cy="524" r="34" fill="#141414"/><circle cx="724" cy="524" r="12" fill="#f2c14e"/>
+  </g>
+  <!-- motion lines -->
+  <g stroke="#141414" stroke-width="6" stroke-linecap="round" opacity="0.6">
+    <line x1="350" y1="470" x2="404" y2="470"/>
+    <line x1="330" y1="500" x2="400" y2="500"/>
+    <line x1="362" y1="530" x2="410" y2="530"/>
+  </g>
+
+  </g>
+
+  <!-- title -->
+  <text x="64" y="112" font-family="Inter, Helvetica, Arial, sans-serif" font-size="64" font-weight="800" fill="#141414">Kevin the Rover</text>
+  <text x="66" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="27" fill="#141414">An old Android phone that grew wheels.</text>
+  <text x="66" y="196" font-family="Inter, Helvetica, Arial, sans-serif" font-size="27" fill="#141414">Or stays on a shelf as a security camera.</text>
+</svg>
