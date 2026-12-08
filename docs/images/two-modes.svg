@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" role="img" aria-labelledby="t d" font-family="Inter, Helvetica, Arial, sans-serif">
+  <title id="t">One old phone, two jobs</title>
+  <desc id="d">Left: an old Android phone on a shelf works as a private security camera that you watch and talk through from a browser. Right: the same phone on a small robot body becomes a rover you drive from the browser over LTE.</desc>
+  <rect width="1280" height="520" fill="#f4efe4"/>
+
+  <!-- left panel: security camera -->
+  <rect x="24" y="24" width="604" height="472" rx="10" fill="#ffffff" stroke="#141414" stroke-width="5"/>
+  <text x="56" y="80" font-size="34" font-weight="800" fill="#141414">Security camera</text>
+  <text x="56" y="114" font-size="20" fill="#141414">Leave it on a shelf. Watch and talk from a browser.</text>
+  <!-- shelf with phone -->
+  <rect x="70" y="372" width="220" height="18" fill="#5c8a4e" stroke="#141414" stroke-width="4"/>
+  <rect x="140" y="226" width="82" height="146" rx="12" fill="#141414"/>
+  <rect x="147" y="236" width="68" height="126" rx="6" fill="#9fe3c9"/>
+  <rect x="163" y="282" width="11" height="24" rx="5.5" fill="#141414"/>
+  <rect x="188" y="282" width="11" height="24" rx="5.5" fill="#141414"/>
+  <path d="M164 318 Q 181 334 198 318" fill="none" stroke="#141414" stroke-width="5" stroke-linecap="round"/>
+  <path d="M181 372 C 181 410, 250 420, 280 392" fill="none" stroke="#141414" stroke-width="4"/>
+  <text x="180" y="430" text-anchor="middle" font-size="18" fill="#141414">plugged in, on Wi-Fi or a SIM</text>
+  <!-- stream -->
+  <line x1="236" y1="296" x2="400" y2="296" stroke="#2e5e3e" stroke-width="6"/>
+  <polygon points="410,296 394,286 394,306" fill="#2e5e3e"/>
+  <polygon points="226,296 242,286 242,306" fill="#2e5e3e"/>
+  <text x="318" y="278" text-anchor="middle" font-size="17" fill="#141414">live, encrypted</text>
+  <text x="318" y="326" text-anchor="middle" font-size="17" fill="#141414">picture + two-way talk</text>
+  <!-- laptop -->
+  <rect x="420" y="232" width="170" height="112" rx="6" fill="#141414"/>
+  <rect x="430" y="242" width="150" height="92" fill="#9fe3c9"/>
+  <path d="M430 334 L470 296 L500 318 L540 280 L580 318 L580 334 Z" fill="#5c8a4e"/>
+  <rect x="404" y="344" width="202" height="14" rx="4" fill="#141414"/>
+  <text x="505" y="390" text-anchor="middle" font-size="18" fill="#141414">your browser</text>
+  <text x="56" y="468" font-size="19" font-weight="700" fill="#2e5e3e">No cloud · no monthly fee · no viewer app</text>
+
+  <!-- right panel: rover -->
+  <rect x="652" y="24" width="604" height="472" rx="10" fill="#ffffff" stroke="#141414" stroke-width="5"/>
+  <text x="684" y="80" font-size="34" font-weight="800" fill="#141414">Rover</text>
+  <text x="684" y="114" font-size="20" fill="#141414">Give the same phone wheels. Drive it from the browser.</text>
+  <path d="M652 400 C 800 380, 1000 400, 1256 380 L1256 496 L652 496 Z" fill="#5c8a4e"/>
+  <rect x="760" y="352" width="220" height="44" rx="6" fill="#f4efe4" stroke="#141414" stroke-width="4"/>
+  <rect x="784" y="340" width="52" height="14" fill="#2e5e3e" stroke="#141414" stroke-width="3"/>
+  <rect x="834" y="196" width="82" height="152" rx="12" fill="#141414"/>
+  <rect x="841" y="206" width="68" height="132" rx="6" fill="#9fe3c9"/>
+  <rect x="857" y="254" width="11" height="24" rx="5.5" fill="#141414"/>
+  <rect x="882" y="254" width="11" height="24" rx="5.5" fill="#141414"/>
+  <path d="M858 290 Q 875 306 892 290" fill="none" stroke="#141414" stroke-width="5" stroke-linecap="round"/>
+  <g fill="#141414">
+    <circle cx="784" cy="404" r="24"/><circle cx="844" cy="406" r="24"/><circle cx="900" cy="406" r="24"/><circle cx="958" cy="404" r="24"/>
+  </g>
+  <g fill="#f2c14e">
+    <circle cx="784" cy="404" r="8"/><circle cx="844" cy="406" r="8"/><circle cx="900" cy="406" r="8"/><circle cx="958" cy="404" r="8"/>
+  </g>
+  <g fill="none" stroke="#141414" stroke-width="5" stroke-linecap="round">
+    <path d="M930 214 q 16 16 0 32"/><path d="M948 200 q 30 30 0 60"/>
+  </g>
+  <rect x="1020" y="170" width="200" height="120" rx="8" fill="#f4efe4" stroke="#141414" stroke-width="4"/>
+  <text x="1120" y="206" text-anchor="middle" font-size="18" font-weight="700" fill="#141414">+ Arduino Nano</text>
+  <text x="1120" y="232" text-anchor="middle" font-size="18" fill="#141414">+ HM-10 Bluetooth</text>
+  <text x="1120" y="258" text-anchor="middle" font-size="18" fill="#141414">+ 2× L9110S, 4 motors</text>
+  <text x="1120" y="284" text-anchor="middle" font-size="16" fill="#141414">about €60 of parts</text>
+  <text x="684" y="468" font-size="19" font-weight="700" fill="#f4efe4">LTE · GPS · live video · failsafe stop</text>
+</svg>

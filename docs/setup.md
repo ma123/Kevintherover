@@ -16,6 +16,7 @@ The files are in `supabase/migrations/`, applied in name order:
 
 - `20261128180000_phase1_robots_and_waitlist.sql`: robots, waitlist, pairing, Realtime.
 - `20261207120000_trips.sql`: trips (section 13).
+- `20261207200000_breakdown_guesses.sql`: the public "where will he break down?" guesses.
 
 Use one of these, not both, or the second run will fail because the tables already exist.
 
@@ -219,7 +220,7 @@ On Vercel, set the Root Directory to `web` and the framework to Next.js. `NEXT_P
 Routes:
 
 - `/` is the public landing page. The mission stays there: one village to the next. The waitlist posts to `/api/waitlist`.
-- `/articles` and `/articles/<slug>` are the notes under that trip: an old phone as a security camera, the same phone as a mobile robot, and how the link works. `/robots.txt` and `/sitemap.xml` list those pages and leave `/app`, `/login`, `/dev`, `/api`, and `/auth` out of the index.
+- `/articles` and `/articles/<slug>` are the guides under that trip: an old phone as a security camera, the same phone as a mobile robot, and how the link works. `/robots.txt` and `/sitemap.xml` list those pages and leave `/app`, `/login`, `/dev`, `/api`, and `/auth` out of the index.
 - `/login` sends a magic link or starts Google, both with PKCE.
 - `/auth/callback` exchanges the code, then sends the operator to `/app`.
 - `/app` is mission control. It lists that operator's robots, pairs them, and drives the ones that are online. An anonymous session is sent back to `/login` and never sees the page. It shows the best distance so far against the 3.9 km crossing.
@@ -276,7 +277,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-Install `app/build/outputs/apk/debug/app-debug.apk` on the phone (min Android 8). Grant camera, microphone, location (precise and approximate), nearby devices, notifications, and on Android 13+ phone state, which only tells LTE from 5G. The app then asks once to be left out of battery optimisation; allow it for long drives. The notification stays up while Kevin is paired, with a Stop button. Tapping the notification opens the face. Stop sends `S` to the board and drops the call. Tap the face to wake him again.
+Install `app/build/outputs/apk/debug/app-debug.apk` on the phone (min Android 8). Grant camera, microphone, location (precise and approximate), nearby devices, notifications, and on Android 13+ phone state, which only tells LTE from 5G. The app then asks once to be left out of battery optimisation; allow it for long drives. The notification stays up while Kevin is paired, with one button: **Standby** (or **Wake** while on standby). Standby stops the motors, drops the call, and turns off the camera, microphone, sensors, and board link, but keeps the phone reachable so mission control can wake it. Long-press the standby screen to turn him fully off; then only a tap on the phone wakes him. Tapping the notification opens the face.
 
 Mount the phone standing in portrait, with the back camera facing forward. Heading, pitch, and roll are measured for that position: upright is 0° pitch and 0° roll, and more than 60° either way counts as fallen over (`flipped`). A GPS position counts as a fix only while it is less than 10 seconds old.
 
