@@ -194,6 +194,11 @@ class MotorBoard(context: Context) {
         closeGatt()
         heard.clear()
         snapshot = snapshot.copy(name = null, motorMv = 0, rssi = 0, manual = true, nearby = emptyList())
+        // closeGatt() does not publish. Without this the snapshot stayed "connected" with
+        // the old address: mission control showed a board that was gone, the scan ran as if
+        // connected (no list, then it stopped), and skipped that board as the current one,
+        // so the operator could not pick it again.
+        publish("scanning")
         if (adapter()?.isEnabled == true) scan(byName = true) else publish("off")
     }
 
