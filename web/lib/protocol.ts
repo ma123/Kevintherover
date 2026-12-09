@@ -14,6 +14,11 @@ export const DATA_CHANNEL = {
 export const DRIVE_HZ = 20;
 export const TELEMETRY_MS = 1000;
 export const DRIVE_WATCHDOG_MS = 500;
+/**
+ * The control channel never retransmits (maxRetransmits: 0), so one lost packet can
+ * swallow a stop. Each stop goes out this many times, one drive tick apart.
+ */
+export const STOP_REPEATS = 3;
 export const BOARD_WATCHDOG_MS = 400;
 
 export const QUALITY = {
