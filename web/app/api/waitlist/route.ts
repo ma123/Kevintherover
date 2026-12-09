@@ -117,7 +117,9 @@ export async function POST(request: Request) {
     }
   }
 
-  const code: WaitlistCode = signup.status === "already" ? "already" : "ok";
+  // The same answer for a new and a known address: otherwise anyone could check
+  // whether a given email is on the list. Discord below still gets the real outcome.
+  const code: WaitlistCode = "ok";
   // Sent after the response, so Discord never slows the form. Bots caught by the
   // honeypot or the rate limit never get here.
   const context = requestContext(request.headers);
