@@ -63,7 +63,7 @@ export function useFleet(robotIds: string[]) {
     // Hang up on reload or close, so the robot is free at once instead of telling
     // the reloaded page it is busy with the old one.
     const onPageHide = (event: PageTransitionEvent) => {
-      if (!event.persisted) manager.close();
+      if (!event.persisted) manager.close(true);
     };
     window.addEventListener("pagehide", onPageHide);
     return () => {

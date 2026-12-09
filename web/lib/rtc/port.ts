@@ -12,5 +12,10 @@ export type SignalingPort = {
   send(message: SignalMessage): void;
   /** Operator to phone: wake, standby, or off. Works without a call, so it reaches a phone on standby. */
   sendPower(command: PowerCommand): void;
+  /**
+   * Best effort while the page goes away (pagehide). The socket is torn down with the page
+   * before a message on it leaves, so this goes over HTTP with keepalive. Optional.
+   */
+  sendOnUnload?(message: SignalMessage): void;
   close(): void;
 };
