@@ -23,6 +23,7 @@ import dev.kevintherover.robot.protocol.parseOperatorCommand
 import dev.kevintherover.robot.protocol.pongJson
 import dev.kevintherover.robot.protocol.telemetryJson
 import dev.kevintherover.robot.protocol.TelemetryMessage
+import dev.kevintherover.robot.drive.DriveGate
 import dev.kevintherover.robot.rtc.CandidateBuffer
 import dev.kevintherover.robot.rtc.CaptureProfile
 import dev.kevintherover.robot.rtc.FULL_FALLBACK
@@ -176,7 +177,7 @@ class RobotCall(
                 if (message.session == session) {
                     onBye()
                     hangup(sendBye = false)
-                    onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                    onCommand(dev.kevintherover.robot.protocol.StopCommand())
                     setLink(false)
                 }
             }
@@ -198,7 +199,7 @@ class RobotCall(
                     if (ticket == generation.get()) {
                         releasePeer()
                         setLink(false)
-                        onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                        onCommand(dev.kevintherover.robot.protocol.StopCommand())
                     }
                 }
             }
@@ -314,7 +315,7 @@ class RobotCall(
                 else -> Unit
             }
             if (state == PeerConnection.IceConnectionState.FAILED) {
-                onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                onCommand(dev.kevintherover.robot.protocol.StopCommand())
                 setLink(false)
             }
         }
@@ -344,6 +345,9 @@ class RobotCall(
     }
 
     private fun dataObserver(incoming: DataChannel) = object : DataChannel.Observer {
+        /** Drops a drive that arrives after a newer stop on this channel. */
+        private val gate = DriveGate()
+
         override fun onBufferedAmountChange(previousAmount: Long) = Unit
         override fun onStateChange() {
             // A late close from a replaced channel must not stop the wheels of the new call.
@@ -351,7 +355,7 @@ class RobotCall(
             when (incoming.state()) {
                 DataChannel.State.OPEN -> setLink(true)
                 DataChannel.State.CLOSED, DataChannel.State.CLOSING -> {
-                    onCommand(dev.kevintherover.robot.protocol.StopCommand)
+                    onCommand(dev.kevintherover.robot.protocol.StopCommand())
                     setLink(false)
                 }
                 else -> Unit
@@ -364,6 +368,7 @@ class RobotCall(
             val command = runCatching {
                 parseOperatorCommand(Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)))
             }.getOrNull() ?: return
+            if (!gate.admit(command)) return
             when (command) {
                 // Camera, mic, and quality touch objects that releasePeer() disposes,
                 // so they run on the call thread under the same lock.
