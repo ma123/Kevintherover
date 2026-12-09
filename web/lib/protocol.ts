@@ -79,8 +79,13 @@ export type PowerCommand = { type: "wake" } | { type: "standby" } | { type: "off
 
 export type RobotPresence = { online: boolean; standby: boolean };
 
-export type DriveCommand = { t: "drive"; l: number; r: number };
-export type StopCommand = { t: "stop" };
+/**
+ * n rises with every drive and stop a window sends. The phone drops a drive that
+ * arrives after a newer stop or drive (the channel is unordered). Optional: an older
+ * phone ignores it, and a phone gets none from an older web app.
+ */
+export type DriveCommand = { t: "drive"; l: number; r: number; n?: number };
+export type StopCommand = { t: "stop"; n?: number };
 export type CamCommand = { t: "cam"; facing: CameraFacing };
 export type QualityCommand = { t: "quality"; level: QualityLevel };
 export type MicCommand = { t: "mic"; on: boolean };
