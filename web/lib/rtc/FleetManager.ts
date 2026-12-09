@@ -131,9 +131,9 @@ export class FleetManager {
     };
   }
 
-  close(): void {
+  close(unloading = false): void {
     this.closed = true;
-    for (const connection of this.connections.values()) connection.close();
+    for (const connection of this.connections.values()) connection.close(unloading);
     for (const unsubscribe of this.unsubs.values()) unsubscribe();
     this.connections.clear();
     this.unsubs.clear();

@@ -200,7 +200,11 @@ export class RobotConnection {
     void this.openPeer();
   }
 
-  close(): void {
+  /** unloading: the page is going away (pagehide), so the bye also goes over HTTP. */
+  close(unloading = false): void {
+    if (unloading && this.session && this.joined) {
+      this.signaling.sendOnUnload?.({ type: "bye", session: this.session });
+    }
     this.closed = true;
     this.teardownPeer(true);
     this.signaling.close();

@@ -98,6 +98,29 @@ export function openRobotChannel(
     sendPower(command: PowerCommand) {
       broadcast(POWER_EVENT, command);
     },
+    sendOnUnload(message) {
+      // Seen live: a reload's bye on the socket never reached the phone, so the trip only
+      // closed after 10 idle minutes instead of 60 s. This is Realtime's REST broadcast
+      // (what httpSend() posts), with keepalive so it outlives the page.
+      const current = channel;
+      if (!current) return;
+      try {
+        const url = new URL(current.broadcastEndpointURL);
+        url.pathname += `/${encodeURIComponent(current.subTopic)}/events/${encodeURIComponent(SIGNAL_EVENT)}`;
+        if (current.private) url.searchParams.set("private", "true");
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          apikey: supabase.realtime.apiKey ?? "",
+        };
+        const token = supabase.realtime.accessTokenValue;
+        if (token) headers.Authorization = `Bearer ${token}`;
+        void fetch(url, { method: "POST", headers, body: JSON.stringify(message), keepalive: true }).catch(
+          () => undefined,
+        );
+      } catch {
+        // The socket copy still goes out; this one is only a second chance.
+      }
+    },
     close() {
       closed = true;
       handlers = null;
