@@ -81,7 +81,7 @@ export type Database = {
         Returns: PublicPoint[];
       };
       register_device: {
-        Args: { p_name?: string };
+        Args: { p_name?: string; p_device_key?: string };
         Returns: {
           robot_id: string;
           pair_code: string | null;

@@ -17,6 +17,7 @@ The files are in `supabase/migrations/`, applied in name order:
 - `20261128180000_phase1_robots_and_waitlist.sql`: robots, waitlist, pairing, Realtime.
 - `20261207120000_trips.sql`: trips (section 13).
 - `20261207200000_breakdown_guesses.sql`: the public "where will he break down?" guesses.
+- `20261209100000_robot_device_key.sql`: a robot keeps its identity when its phone loses its session (see `register_device` below).
 
 Use one of these, not both, or the second run will fail because the tables already exist.
 
@@ -41,13 +42,13 @@ What the migration installs:
 
 - `public.robots` — one row per phone. `device_user_id` is the phone's anonymous Auth user. `owner_id` is the operator, and it stays null until someone claims the robot. The operator can rename (`name` only) and delete. Nobody inserts rows directly.
 - `public.waitlist` — email and an optional source. Case-insensitive unique email. No Data API access at all. The Phase 2 route handler inserts with the service role key.
-- `register_device(p_name text)` — called by the phone. Idempotent per signed-in user. Returns `robot_id`, `pair_code`, and `paired`. The name is saved only the first time, so a rename in mission control survives the phone's next poll. A blank name becomes `Kevin`.
+- `register_device(p_name text, p_device_key text)` — called by the phone. Idempotent per signed-in user. Returns `robot_id`, `pair_code`, and `paired`. The name is saved only the first time, so a rename in mission control survives the phone's next poll. A blank name becomes `Kevin`. `p_device_key` is a random key the phone keeps outside its session (64 lowercase hex characters); the robot stores its sha256. If the phone loses its session and signs in as a new anonymous user, the same key moves its robot (owner, name, trips) to that user, so it does not need pairing again.
 - `claim_robot(p_code text)` — called by the operator. Sets `owner_id` and clears the code. Anonymous users are rejected.
 - Realtime policies so only that robot's phone and its owner can join `robot:<robot uuid>`.
 
 Pair codes are six characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no I, O, 0, or 1), last 15 minutes, and are replaced when the phone calls `register_device()` after they expire. Claiming deletes the code, so it cannot be reused.
 
-Deleting a robot removes the row. The phone's next `register_device()` creates a new unpaired robot and a new code. Deleting the operator's Auth user clears `owner_id`; the next poll mints a new code.
+Deleting a robot removes the row and its key hash. The phone's next `register_device()` creates a new unpaired robot and a new code. Deleting the operator's Auth user clears `owner_id`; the next poll mints a new code.
 
 The Supabase database linter may warn that `waitlist` has row-level security and no policy. That is the lock. Do not add a policy to silence it. `anon` and `authenticated` also have no grants on that table.
 

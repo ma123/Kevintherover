@@ -4,6 +4,8 @@ import android.content.Context
 import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
 import io.github.jan.supabase.auth.user.UserSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -18,8 +20,12 @@ class PrefsSessionManager(context: Context) : SessionManager {
         ignoreUnknownKeys = true
     }
 
+    // commit, not apply: a refresh replaces the refresh token on the server at once.
+    // If Android stops the app before an apply() reaches disk, the next start
+    // refreshes with the old token, which is refused, and the session is lost.
     override suspend fun saveSession(session: UserSession) {
-        prefs.edit().putString(KEY, json.encodeToString(session)).apply()
+        val raw = json.encodeToString(session)
+        withContext(Dispatchers.IO) { prefs.edit().putString(KEY, raw).commit() }
     }
 
     override suspend fun loadSession(): UserSession {

@@ -14,10 +14,14 @@ data class RegisterRow(
     val paired: Boolean,
 )
 
-suspend fun registerDevice(client: SupabaseClient, name: String = "Kevin"): RegisterRow {
+/** [deviceKey] lets a phone that lost its session keep its robot. See DeviceKey. */
+suspend fun registerDevice(client: SupabaseClient, deviceKey: String, name: String = "Kevin"): RegisterRow {
     val rows = client.postgrest.rpc(
         "register_device",
-        buildJsonObject { put("p_name", name) },
+        buildJsonObject {
+            put("p_name", name)
+            put("p_device_key", deviceKey)
+        },
     ).decodeList<RegisterRow>()
     return rows.firstOrNull() ?: error("register_device returned nothing")
 }

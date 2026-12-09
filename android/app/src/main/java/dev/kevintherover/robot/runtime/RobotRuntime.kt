@@ -25,6 +25,7 @@ import dev.kevintherover.robot.protocol.StopCommand
 import dev.kevintherover.robot.protocol.TelemetryMessage
 import dev.kevintherover.robot.service.RobotService
 import dev.kevintherover.robot.session.AppSecrets
+import dev.kevintherover.robot.session.DeviceKey
 import dev.kevintherover.robot.session.createRobotClient
 import dev.kevintherover.robot.session.ensureRobotSession
 import dev.kevintherover.robot.telemetry.PhoneSensors
@@ -234,7 +235,7 @@ class RobotRuntime(private val app: Application) {
                 ensureRobotSession(supabase)
                 // Trips recorded offline go up once the session works again.
                 tripUploader.kick()
-                val row = registerDevice(supabase)
+                val row = registerDevice(supabase, DeviceKey.get(app))
                 _ui.update { it.copy(message = null) }
                 mission.withLock {
                     if (userStopped) return@withLock
