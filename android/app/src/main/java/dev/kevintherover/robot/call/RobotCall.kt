@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import dev.kevintherover.robot.net.IceException
 import dev.kevintherover.robot.net.fetchIceServers
@@ -115,6 +116,8 @@ class RobotCall(
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
     private var videoSender: RtpSender? = null
+    /** The last ICE servers from mission control, and when they came (elapsedRealtime). */
+    private var iceCache: Pair<Long, List<PeerConnection.IceServer>>? = null
     private val candidates = CandidateBuffer<IceCandidate>()
     private val early = mutableMapOf<String, MutableList<IceCandidate>>()
 
@@ -403,8 +406,16 @@ class RobotCall(
     }
 
     private suspend fun loadIce(): List<PeerConnection.IceServer> {
+        // A page reload hangs up and calls again within seconds. The TURN login lasts a day,
+        // so reuse it for a while instead of a round trip over LTE before every answer.
+        val cached = iceCache
+        val now = SystemClock.elapsedRealtime()
+        if (cached != null && now - cached.first < ICE_CACHE_MS) return cached.second
         return try {
-            fetchIceServers(webBaseUrl, accessToken())
+            fetchIceServers(webBaseUrl, accessToken()).also { servers ->
+                // Plain STUN (no relay configured, or the server's limit) is not worth keeping.
+                if (servers.any { server -> server.urls.any { it.startsWith("turn") } }) iceCache = now to servers
+            }
         } catch (error: IceException) {
             Log.e(TAG, "ice failed", error)
             onError(error.message ?: "I couldn't fetch a path for the call.")
@@ -867,6 +878,8 @@ class RobotCall(
     private companion object {
         const val TAG = "Kevin"
         const val STATS_TIMEOUT_MS = 1_500L
+        /** Same as the web's cache; the TURN credentials themselves last 24 hours. */
+        const val ICE_CACHE_MS = 10 * 60_000L
     }
 }
 
