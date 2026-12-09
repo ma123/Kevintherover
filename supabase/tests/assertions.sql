@@ -38,11 +38,11 @@ begin
     raise exception 'robots column privileges are wrong';
   end if;
 
-  if not has_function_privilege('authenticated', 'public.register_device(text)', 'execute')
+  if not has_function_privilege('authenticated', 'public.register_device(text, text)', 'execute')
      or not has_function_privilege('authenticated', 'public.claim_robot(text)', 'execute')
-     or has_function_privilege('anon', 'public.register_device(text)', 'execute')
+     or has_function_privilege('anon', 'public.register_device(text, text)', 'execute')
      or has_function_privilege('anon', 'public.claim_robot(text)', 'execute')
-     or has_function_privilege('service_role', 'public.register_device(text)', 'execute')
+     or has_function_privilege('service_role', 'public.register_device(text, text)', 'execute')
      or has_function_privilege('authenticated', 'private.generate_pair_code()', 'execute')
      or not has_function_privilege('authenticated', 'private.robot_id_from_realtime_topic()', 'execute')
      or not has_schema_privilege('authenticated', 'private', 'usage')
@@ -1110,6 +1110,111 @@ begin
   delete from public.robots where id = 'c1111111-1111-4111-8111-111111111111';
   if exists (select 1 from public.trip_points where trip_id = 'd1111111-1111-4111-8111-111111111111') then
     raise exception 'trip points outlived their robot';
+  end if;
+end
+$$;
+
+-- device key: a phone that lost its session keeps its robot -----------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('e1111111-1111-4111-8111-111111111111', null, true),
+  ('e2222222-2222-4222-8222-222222222222', null, true),
+  ('e3333333-3333-4333-8333-333333333333', null, true),
+  ('e4444444-4444-4444-8444-444444444444', null, true),
+  ('e5555555-5555-4555-8555-555555555555', null, true),
+  ('e9999999-9999-4999-8999-999999999999', 'keyowner@example.com', false);
+
+do $$
+declare
+  key_a constant text := repeat('a1', 32);
+  key_b constant text := repeat('b2', 32);
+  first_row record;
+  again record;
+  stored record;
+  robots_before integer;
+begin
+  -- First call with a key: a new robot that remembers the key's hash.
+  perform set_config('request.jwt.claim.sub', 'e1111111-1111-4111-8111-111111111111', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  select * into first_row from public.register_device('Kevin', key_a);
+  reset role;
+
+  select device_key_hash into stored from public.robots where id = first_row.robot_id;
+  if stored.device_key_hash is distinct from encode(sha256(convert_to(key_a, 'UTF8')), 'hex') then
+    raise exception 'register_device did not store the key hash';
+  end if;
+
+  if has_column_privilege('authenticated', 'public.robots', 'device_key_hash', 'select')
+     or has_column_privilege('authenticated', 'public.robots', 'device_key_hash', 'update')
+  then
+    raise exception 'clients can read or write device_key_hash';
+  end if;
+
+  -- The operator pairs it and renames it.
+  update public.robots
+    set owner_id = 'e9999999-9999-4999-8999-999999999999', name = 'Rover', pair_code = null, pair_code_expires_at = null
+    where id = first_row.robot_id;
+  select count(*) into robots_before from public.robots;
+
+  -- The phone lost its session and comes back as a new anonymous user.
+  perform set_config('request.jwt.claim.sub', 'e2222222-2222-4222-8222-222222222222', true);
+  set local role authenticated;
+  select * into again from public.register_device('Kevin', key_a);
+  reset role;
+
+  if again.robot_id is distinct from first_row.robot_id or not again.paired or again.pair_code is not null then
+    raise exception 'a phone with its key should get its paired robot back';
+  end if;
+  select * into stored from public.robots where id = first_row.robot_id;
+  if stored.device_user_id is distinct from 'e2222222-2222-4222-8222-222222222222'
+     or stored.owner_id is distinct from 'e9999999-9999-4999-8999-999999999999'
+     or stored.name is distinct from 'Rover'
+  then
+    raise exception 'the robot moved without its owner or name';
+  end if;
+  if (select count(*) from public.robots) <> robots_before then
+    raise exception 'a lost session made a second robot';
+  end if;
+
+  -- Without the key, a new user is a new robot, as before.
+  perform set_config('request.jwt.claim.sub', 'e3333333-3333-4333-8333-333333333333', true);
+  set local role authenticated;
+  select * into again from public.register_device('Kevin');
+  reset role;
+  if again.robot_id = first_row.robot_id or again.paired then
+    raise exception 'a user without the key took a robot';
+  end if;
+
+  -- A malformed key is ignored, not used to look up a robot.
+  perform set_config('request.jwt.claim.sub', 'e4444444-4444-4444-8444-444444444444', true);
+  set local role authenticated;
+  select * into again from public.register_device('Kevin', upper(key_a));
+  reset role;
+  if again.robot_id = first_row.robot_id or again.paired then
+    raise exception 'a malformed key took a robot';
+  end if;
+
+  -- A robot from before keys learns its key on the next call.
+  perform set_config('request.jwt.claim.sub', 'e5555555-5555-4555-8555-555555555555', true);
+  set local role authenticated;
+  select * into again from public.register_device('Kevin');
+  perform 1 from public.register_device('Kevin', key_b);
+  reset role;
+  if (select device_key_hash from public.robots where id = again.robot_id)
+     is distinct from encode(sha256(convert_to(key_b, 'UTF8')), 'hex')
+  then
+    raise exception 'an existing robot did not learn its key';
+  end if;
+
+  -- Deleting the robot forgets the key: the phone starts over unpaired.
+  delete from public.robots where id = first_row.robot_id;
+  perform set_config('request.jwt.claim.sub', 'e2222222-2222-4222-8222-222222222222', true);
+  set local role authenticated;
+  select * into again from public.register_device('Kevin', key_a);
+  reset role;
+  if again.robot_id = first_row.robot_id or again.paired then
+    raise exception 'a deleted robot came back';
   end if;
 end
 $$;
