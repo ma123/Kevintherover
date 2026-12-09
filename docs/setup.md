@@ -303,6 +303,8 @@ The sketch is `firmware/arduino-hm10/arduino-hm10.ino`. It targets a 5 V Nano (A
 | A0 | Midpoint of the pack divider. Default 30 kΩ from the pack and 10 kΩ to GND, safe to about 16 V. Set `BATTERY_DIVIDER_FITTED` to 1 in the sketch once it is wired; with 0 the board sends no `B` lines and the site shows the pack as unknown. |
 | GND | HM-10 GND and both L9110S GND |
 
+If **A** turns right and **D** turns left while **W** and **S** are right, the two sides are wired the other way round. Set `#define SWAP_SIDES 1` at the top of the sketch and upload it again, or swap the motor leads of the two L9110S modules. To check first, lift the wheels and hold **D**: the left wheels must turn forward and the right wheels backward.
+
 Every motor's first pin (IA) is a PWM pin; the second (IB) only switches. Forward is IA = PWM, IB = LOW; reverse holds IB HIGH and inverts the PWM on IA, so the rear motors on the plain digital pins D7 and D8 reverse as smoothly as the front ones. Both motors on a side always get the same speed.
 
 Power the L9110S modules from the pack (2.5–12 V), not from the Nano 5 V pin. On a single 3.7 V cell, run the Nano from a 5 V USB converter. D0 and D1 stay free for USB. A stock HM-10 advertises as HMSoft. Leave it in transparent mode. Do not send AT commands from the sketch.

@@ -28,6 +28,11 @@ const long R_TOP = 30000L;
 const long R_BOTTOM = 10000L;
 const long ADC_REF_MV = 5000L;
 
+// 1: the left and right sides are wired the other way round (A turns right, D turns
+// left, W and S are fine). Swaps the two sides here instead of moving the wires. The
+// same fix also covers all four motors reversed with the phone looking backwards.
+#define SWAP_SIDES 0
+
 // 1: print every line from the HM-10 and what each motor gets on the USB serial
 // (Serial Monitor, 115200). Drive lines come 20 times a second, so only changes print.
 #define DEBUG_USB 1
@@ -77,6 +82,11 @@ int lastRight = 999;
 #endif
 
 void writeMotors(int left, int right) {
+#if SWAP_SIDES
+  int swapped = left;
+  left = right;
+  right = swapped;
+#endif
 #if DEBUG_USB
   if (left != lastLeft || right != lastRight) {
     lastLeft = left;
