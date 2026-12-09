@@ -116,6 +116,10 @@ class RobotCall(
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
     private var videoSender: RtpSender? = null
+    /** The window that took over last, and when (elapsedRealtime). See TAKEOVER_HOLD_MS. */
+    private var takenOverBy: String? = null
+    private var takenOverAt = 0L
+
     /** The last ICE servers from mission control, and when they came (elapsedRealtime). */
     private var iceCache: Pair<Long, List<PeerConnection.IceServer>>? = null
     private val candidates = CandidateBuffer<IceCandidate>()
@@ -156,7 +160,13 @@ class RobotCall(
         when (message) {
             is OfferSignal -> {
                 val current = session
-                if (live && current != null && current != message.session) {
+                // Right after a takeover the new call is not live yet, and the window that
+                // was replaced may call back before its "replaced" bye arrives. Treat the
+                // new call as live for a while, so that window gets "busy" instead of
+                // taking Kevin straight back.
+                val holding = current != null && current == takenOverBy &&
+                    SystemClock.elapsedRealtime() - takenOverAt < TAKEOVER_HOLD_MS
+                if ((live || holding) && current != null && current != message.session) {
                     if (!message.takeover) {
                         // Another window already drives. Say so instead of dropping its call,
                         // or two windows would keep kicking each other off.
@@ -166,6 +176,8 @@ class RobotCall(
                     }
                     Log.i(TAG, "takeover by ${message.session}")
                     sendSignal(ByeSignal(current, "replaced"))
+                    takenOverBy = message.session
+                    takenOverAt = SystemClock.elapsedRealtime()
                 }
                 Log.i(TAG, "offer received ${message.session}")
                 onStage("Call: offer received")
@@ -878,6 +890,9 @@ class RobotCall(
     private companion object {
         const val TAG = "Kevin"
         const val STATS_TIMEOUT_MS = 1_500L
+        /** How long a call that took over counts as live before it is: the web's answer wait. */
+        const val TAKEOVER_HOLD_MS = 15_000L
+
         /** Same as the web's cache; the TURN credentials themselves last 24 hours. */
         const val ICE_CACHE_MS = 10 * 60_000L
     }
