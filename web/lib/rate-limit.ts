@@ -13,10 +13,26 @@ export function createRateLimiter(limit: number, windowMs: number) {
       return false;
     }
     recent.push(now);
-    if (hits.size > 5000) hits.clear();
+    if (hits.size > MAX_KEYS) forgetExpired(hits, now, windowMs);
     hits.set(key, recent);
     return true;
   };
+}
+
+/** Past this many keys the map drops keys whose window has passed. */
+const MAX_KEYS = 5000;
+/** A last guard against memory: past this, everything is forgotten. */
+const HARD_MAX_KEYS = 50_000;
+
+/**
+ * Clearing the whole map at the soft cap let anyone with enough fresh keys reset
+ * every other caller's count. Only expired keys go now.
+ */
+function forgetExpired(hits: Map<string, number[]>, now: number, windowMs: number) {
+  for (const [key, stamps] of hits) {
+    if (stamps.every((stamp) => now - stamp >= windowMs)) hits.delete(key);
+  }
+  if (hits.size > HARD_MAX_KEYS) hits.clear();
 }
 
 /** 5 waitlist posts per IP per 10 minutes. */

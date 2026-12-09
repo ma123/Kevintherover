@@ -72,6 +72,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      breakdown_guess_counts: {
+        Args: Record<string, never>;
+        Returns: { km: number; count: number }[];
+      };
       claim_robot: {
         Args: { p_code: string };
         Returns: string;

@@ -1106,6 +1106,14 @@ begin
   end if;
   reset role;
 
+  -- A stranger with a session (an anonymous one is free) sees no public summary
+  -- through the table, so no robot_id either. The public site reads as anon.
+  perform set_config('request.jwt.claim.sub', 'b2222222-2222-4222-8222-222222222222', true);
+  set local role authenticated;
+  select count(*) into seen from public.trips where id = 'd1111111-1111-4111-8111-111111111111';
+  if seen <> 0 then raise exception 'a signed-in stranger read a public trip row with robot_id'; end if;
+  reset role;
+
   -- Deleting the robot deletes its trips and points.
   delete from public.robots where id = 'c1111111-1111-4111-8111-111111111111';
   if exists (select 1 from public.trip_points where trip_id = 'd1111111-1111-4111-8111-111111111111') then
@@ -1216,5 +1224,81 @@ begin
   if again.robot_id = first_row.robot_id or again.paired then
     raise exception 'a deleted robot came back';
   end if;
+end
+$$;
+
+-- public route: parked at home before driving -------------------------------
+-- GPS wanders while the robot stands still. Walked distance adds that up, so the
+-- route must hide by distance from the ends, not by distance walked.
+
+insert into auth.users (id, email, is_anonymous) values
+  ('f1111111-1111-4111-8111-111111111111', 'parked-owner@example.com', false),
+  ('f2222222-2222-4222-8222-222222222222', null, true);
+
+insert into public.robots (id, device_user_id, owner_id, name)
+values ('f3333333-3333-4333-8333-333333333333', 'f2222222-2222-4222-8222-222222222222', 'f1111111-1111-4111-8111-111111111111', 'Parked');
+
+insert into public.trips (id, robot_id, started_at, ended_at, is_public)
+values ('f4444444-4444-4444-8444-444444444444', 'f3333333-3333-4333-8333-333333333333',
+        '2026-12-08T10:00:00Z', '2026-12-08T10:20:00Z', true);
+
+-- Five minutes at home, wandering 4 m either way, then 500 m north at 1 m/s.
+insert into public.trip_points (trip_id, ts, lat, lon, accuracy_m)
+select 'f4444444-4444-4444-8444-444444444444',
+       '2026-12-08T10:00:00Z'::timestamptz + make_interval(secs => g),
+       48.1 + (case when g % 2 = 0 then 4 else -4 end) / 111195.0, 17.1, 5
+from generate_series(0, 299) as g;
+insert into public.trip_points (trip_id, ts, lat, lon, accuracy_m)
+select 'f4444444-4444-4444-8444-444444444444',
+       '2026-12-08T10:05:00Z'::timestamptz + make_interval(secs => g),
+       48.1 + g / 111195.0, 17.1, 5
+from generate_series(0, 500) as g;
+-- A fix with no accuracy at home must not slip through either.
+insert into public.trip_points (trip_id, ts, lat, lon, accuracy_m)
+values ('f4444444-4444-4444-8444-444444444444', '2026-12-08T10:15:00Z', 48.1, 17.1, null);
+
+do $$
+declare
+  near_home integer;
+  kept integer;
+  lats double precision[];
+  lons double precision[];
+begin
+  set local role anon;
+  select array_agg(r.lat), array_agg(r.lon) into lats, lons
+  from public.public_trip_route('f4444444-4444-4444-8444-444444444444') as r;
+  reset role;
+  select count(*),
+         count(*) filter (where private.meters_between(48.1, 17.1, x.lat, x.lon) < 149)
+    into kept, near_home
+  from unnest(lats, lons) as x (lat, lon);
+  if near_home <> 0 then
+    raise exception 'the public route shows % points near home', near_home;
+  end if;
+  if kept < 190 or kept > 210 then
+    raise exception 'the public route should keep about 200 points, kept %', kept;
+  end if;
+end
+$$;
+
+-- guessing game counts --------------------------------------------------------
+
+insert into public.breakdown_guesses (voter_id, km) values
+  (gen_random_uuid(), 1.2), (gen_random_uuid(), 1.2), (gen_random_uuid(), 3.9);
+
+do $$
+declare
+  failed boolean := false;
+begin
+  if (select count from public.breakdown_guess_counts() where km = 1.2) <> 2 then
+    raise exception 'breakdown_guess_counts() miscounted';
+  end if;
+  set local role anon;
+  begin
+    perform public.breakdown_guess_counts();
+  exception when insufficient_privilege then failed := true;
+  end;
+  reset role;
+  if not failed then raise exception 'anon could count the guesses'; end if;
 end
 $$;

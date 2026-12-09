@@ -2,6 +2,8 @@ import { nextBackoffMs } from "@/lib/drive";
 import type { IceServer } from "@/lib/ice";
 import {
   DATA_CHANNEL,
+  DRIVE_HZ,
+  STOP_REPEATS,
   parseRobotMessage,
   type CameraFacing,
   type OperatorCommand,
@@ -43,6 +45,7 @@ export class RobotConnection {
   private pipSlot: RTCRtpTransceiver | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private stopTimer: ReturnType<typeof setInterval> | null = null;
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private answerTimer: ReturnType<typeof setTimeout> | null = null;
   private failCount = 0;
@@ -119,7 +122,7 @@ export class RobotConnection {
   releaseBoard(): boolean {
     if (this.snapshot.link !== "live") return false;
     this.trace("board release");
-    this.sendCommand({ t: "stop" });
+    this.stop();
     this.sendCommand({ t: "board_release" });
     return true;
   }
@@ -140,11 +143,22 @@ export class RobotConnection {
   }
 
   drive(left: number, right: number): void {
+    // The operator drives again: a stop still repeating would cut the new drive.
+    this.clearStopRepeats();
     this.sendCommand({ t: "drive", l: left, r: right });
   }
 
+  /** Sends stop now and again on the next drive ticks, in case a packet is lost. */
   stop(): void {
+    this.clearStopRepeats();
     this.sendCommand({ t: "stop" });
+    let left = STOP_REPEATS - 1;
+    if (left <= 0) return;
+    this.stopTimer = setInterval(() => {
+      this.sendCommand({ t: "stop" });
+      left -= 1;
+      if (left <= 0) this.clearStopRepeats();
+    }, 1000 / DRIVE_HZ);
   }
 
   async attachMic(track: MediaStreamTrack | null): Promise<void> {
@@ -423,6 +437,7 @@ export class RobotConnection {
     this.token += 1;
     this.clearReconnect();
     this.stopPing();
+    this.clearStopRepeats();
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer);
     this.disconnectTimer = null;
     if (this.answerTimer) clearTimeout(this.answerTimer);
@@ -475,6 +490,11 @@ export class RobotConnection {
   private stopPing(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
+  }
+
+  private clearStopRepeats(): void {
+    if (this.stopTimer) clearInterval(this.stopTimer);
+    this.stopTimer = null;
   }
 
   private clearReconnect(): void {

@@ -24,23 +24,27 @@ type Counts = { km: number; count: number }[];
 async function readCounts(): Promise<{ counts: Counts; total: number } | null> {
   const supabase = createAdminClient();
   if (!supabase) return null;
-  const { data, error } = await supabase.from("breakdown_guesses").select("km").limit(50000);
+  // Counted in the database: one row per 0.1 km, however many people guessed.
+  const { data, error } = await supabase.rpc("breakdown_guess_counts");
   if (error) {
     console.error("guess counts failed", error);
     return null;
   }
   const map = new Map<number, number>();
+  let total = 0;
   for (const row of data ?? []) {
     const km = parseGuessKm(Number(row.km));
-    if (km === null) continue;
-    map.set(km, (map.get(km) ?? 0) + 1);
+    const count = Number(row.count);
+    if (km === null || !Number.isFinite(count)) continue;
+    map.set(km, (map.get(km) ?? 0) + count);
+    total += count;
   }
   const counts: Counts = [];
   for (let tenth = 0; tenth <= Math.round(CROSSING_KM * 10); tenth += 1) {
     const km = tenth / 10;
     counts.push({ km, count: map.get(km) ?? 0 });
   }
-  return { counts, total: data?.length ?? 0 };
+  return { counts, total };
 }
 
 async function myGuess(): Promise<number | null> {
