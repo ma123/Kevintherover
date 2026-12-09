@@ -131,6 +131,13 @@ export function MissionControl({
   const selectedSnap = selectedId ? snapshots.get(selectedId) : undefined;
   const liveCount = robots.filter((robot) => snapshots.get(robot.id)?.link === "live").length;
   const standbyCount = robots.filter((robot) => snapshots.get(robot.id)?.standby).length;
+  // Awake but not live here: driven from another window, or still connecting. These used
+  // to count as asleep.
+  const asleepCount = robots.filter((robot) => {
+    const snap = snapshots.get(robot.id);
+    return !snap?.online && !snap?.standby;
+  }).length;
+  const elsewhereCount = robots.filter((robot) => snapshots.get(robot.id)?.link === "busy").length;
 
   useEffect(() => {
     setLimitPct(readSpeedLimit());
@@ -495,8 +502,9 @@ export function MissionControl({
           {robots.length > 0 ? (
             <span className="hidden items-center gap-2 text-sm sm:inline-flex">
               <span className={`h-2.5 w-2.5 rounded-full border border-ink ${liveCount ? "bg-mint" : "bg-cream/40"}`} />
-              {liveCount} live · {standbyCount ? `${standbyCount} standby · ` : ""}
-              {robots.length - liveCount - standbyCount} asleep
+              {liveCount} live · {elsewhereCount ? `${elsewhereCount} elsewhere · ` : ""}
+              {standbyCount ? `${standbyCount} standby · ` : ""}
+              {asleepCount} asleep
             </span>
           ) : null}
           {email ? <span className="hidden text-sm text-cream/80 lg:inline">{email}</span> : null}

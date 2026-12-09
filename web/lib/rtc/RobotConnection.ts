@@ -37,6 +37,12 @@ export class RobotConnection {
   private online = false;
   private joined = false;
   private session: string | null = null;
+  /**
+   * The call just torn down. On a takeover the phone closes it over WebRTC at once, and
+   * its "replaced" bye comes later through Supabase, after this page already counts the
+   * call as dropped and is about to call back.
+   */
+  private endedSession: string | null = null;
   private pc: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
   private audioSender: RTCRtpSender | null = null;
@@ -349,7 +355,15 @@ export class RobotConnection {
   }
 
   private async onSignal(message: SignalMessage): Promise<void> {
-    if (this.closed || message.session !== this.session || !this.pc) return;
+    if (this.closed) return;
+    if (message.type === "bye" && message.reason && message.session === this.endedSession) {
+      // Taken over (or refused) after the call already closed here: do not call back,
+      // or this window takes Kevin straight back from the one that just took him.
+      this.endedSession = null;
+      this.markBusy(message.reason);
+      return;
+    }
+    if (message.session !== this.session || !this.pc) return;
     try {
       if (message.type === "answer") {
         this.trace("answer received");
@@ -448,6 +462,7 @@ export class RobotConnection {
     this.answerTimer = null;
     this.announced = false;
     if (sendBye && this.session) this.sendSignal({ type: "bye", session: this.session });
+    if (this.session) this.endedSession = this.session;
     this.session = null;
     this.channel?.close();
     this.channel = null;

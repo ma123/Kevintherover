@@ -185,6 +185,16 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onLocationChanged(location: Location) {
+        val current = this.location
+        if (current != null) {
+            val ageMs = (SystemClock.elapsedRealtimeNanos() - current.elapsedRealtimeNanos) / 1_000_000
+            val keep = !takesNewFix(
+                nextIsGps = location.provider == LocationManager.GPS_PROVIDER,
+                currentIsGps = current.provider == LocationManager.GPS_PROVIDER,
+                currentAgeMs = ageMs,
+            )
+            if (keep) return
+        }
         this.location = location
     }
 

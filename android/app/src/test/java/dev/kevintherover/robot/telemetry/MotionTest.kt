@@ -17,6 +17,16 @@ class MotionTest {
     }
 
     @Test
+    fun aNetworkPositionDoesNotReplaceAFreshGpsFix() {
+        assertFalse(takesNewFix(nextIsGps = false, currentIsGps = true, currentAgeMs = 800))
+        // GPS lost for longer than a fix lasts: the network position is better than nothing.
+        assertTrue(takesNewFix(nextIsGps = false, currentIsGps = true, currentAgeMs = FIX_MAX_AGE_MS + 1))
+        assertTrue(takesNewFix(nextIsGps = false, currentIsGps = false, currentAgeMs = 800))
+        assertTrue(takesNewFix(nextIsGps = true, currentIsGps = true, currentAgeMs = 800))
+        assertTrue(takesNewFix(nextIsGps = true, currentIsGps = false, currentAgeMs = 800))
+    }
+
+    @Test
     fun uprightPhoneIsNotFallen() {
         assertFalse(fallenOver(pitchDegrees = 5.0, rollDegrees = -8.0))
         assertFalse(fallenOver(pitchDegrees = -40.0, rollDegrees = 30.0))

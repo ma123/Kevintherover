@@ -33,12 +33,22 @@ export function useFleet(robotIds: string[]) {
   useEffect(() => {
     const supabase = createClient();
     let cache: { at: number; servers: IceServer[] } | null = null;
+    // One request at a time, shared by every robot and by the fetch below.
+    let pending: Promise<IceServer[]> | null = null;
+    const iceServers = () => {
+      pending ??= loadIce(supabase, cache)
+        .then((next) => {
+          cache = next;
+          return next.servers;
+        })
+        .finally(() => {
+          pending = null;
+        });
+      return pending;
+    };
     const manager = new FleetManager({
       signaling: (robotId) => openRobotChannel(supabase, robotId, { role: "operator" }),
-      iceServers: async () => {
-        cache = await loadIce(supabase, cache);
-        return cache.servers;
-      },
+      iceServers,
       onError: (message, error) => {
         console.error(message, error);
         setBanner(message);
@@ -46,6 +56,9 @@ export function useFleet(robotIds: string[]) {
     });
     managerRef.current = manager;
     manager.setRoster(idsRef.current ? idsRef.current.split(",") : []);
+    // Ask for the TURN login now, while the robot may still be asleep. Fetched when it
+    // wakes, it held the first call back by about 1.3 s.
+    if (idsRef.current) void iceServers().catch(() => undefined);
     const unsubscribe = manager.subscribe(setSnapshots);
     // Hang up on reload or close, so the robot is free at once instead of telling
     // the reloaded page it is busy with the old one.

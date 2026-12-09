@@ -17,6 +17,15 @@ const val FALLEN_DEGREES = 60.0
 /** Only a recent GPS fix counts as a fix. Network positions and stale fixes do not. */
 fun isFreshFix(isGps: Boolean, ageMs: Long): Boolean = isGps && ageMs in 0..FIX_MAX_AGE_MS
 
+/**
+ * Whether a new position replaces the one held. A network position (Wi-Fi or cell, tens
+ * to hundreds of metres) never replaces a fresh GPS fix: it comes every 5 s, and it used
+ * to overwrite GPS until the next GPS second, so the panel flickered "No fix" and about
+ * one trip sample in five lost its position.
+ */
+fun takesNewFix(nextIsGps: Boolean, currentIsGps: Boolean, currentAgeMs: Long): Boolean =
+    nextIsGps || !isFreshFix(currentIsGps, currentAgeMs)
+
 /** Upright is pitch 0 and roll 0. Lying on the back or face is about ±90°, upside down about ±180°. */
 fun fallenOver(pitchDegrees: Double, rollDegrees: Double): Boolean =
     abs(pitchDegrees) > FALLEN_DEGREES || abs(rollDegrees) > FALLEN_DEGREES
