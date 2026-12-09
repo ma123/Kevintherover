@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
 import android.util.Log
+import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.nextBackoffMs
 import dev.kevintherover.robot.drive.parseMotorMillivolts
 import java.util.UUID
@@ -108,14 +109,20 @@ class MotorBoard(context: Context) {
         if (!started) return
         started = false
         scanGeneration += 1
+        // Drops queued lines and timers, including a stop the caller just sent, so the
+        // last stop is written here instead.
         handler.removeCallbacksAndMessages(null)
         handler.post {
-            latest = null
             stopScan()
-            closeGatt()
+            // The timer that would have finished a write in flight is gone with the rest.
+            inFlight = false
+            stopThen {
+                latest = null
+                closeGatt()
+                thread.quitSafely()
+            }
         }
         runCatching { app.unregisterReceiver(radio) }
-        thread.quitSafely()
     }
 
     fun send(line: String) {
@@ -171,21 +178,23 @@ class MotorBoard(context: Context) {
      */
     fun release() {
         if (!started) return
-        handler.post {
-            Log.i(TAG, "operator released the board")
-            latest = null
-            picked = null
-            searchUntil = 0L
-            everConnected = false
-            lost = false
-            prefs.edit().remove(MAC).putBoolean(MANUAL, true).apply()
-            stopScan()
-            connectGeneration += 1
-            closeGatt()
-            heard.clear()
-            snapshot = snapshot.copy(name = null, motorMv = 0, rssi = 0, manual = true, nearby = emptyList())
-            if (adapter()?.isEnabled == true) scan(byName = true) else publish("off")
-        }
+        handler.post { stopThen { releaseNow() } }
+    }
+
+    private fun releaseNow() {
+        Log.i(TAG, "operator released the board")
+        latest = null
+        picked = null
+        searchUntil = 0L
+        everConnected = false
+        lost = false
+        prefs.edit().remove(MAC).putBoolean(MANUAL, true).apply()
+        stopScan()
+        connectGeneration += 1
+        closeGatt()
+        heard.clear()
+        snapshot = snapshot.copy(name = null, motorMv = 0, rssi = 0, manual = true, nearby = emptyList())
+        if (adapter()?.isEnabled == true) scan(byName = true) else publish("off")
     }
 
     fun requestRssi() {
@@ -477,6 +486,16 @@ class MotorBoard(context: Context) {
         }
     }
 
+    /**
+     * Writes S, then gives it time to leave before [then] closes the link. Closing right
+     * after a write can drop it, and the wheels would run until the board's 400 ms watchdog.
+     */
+    private fun stopThen(then: () -> Unit) {
+        latest = STOP_BYTES
+        pump()
+        handler.postDelayed({ then() }, LAST_STOP_MS)
+    }
+
     @SuppressLint("MissingPermission")
     private fun pump() {
         if (inFlight) return
@@ -586,6 +605,9 @@ class MotorBoard(context: Context) {
         const val SEARCH_MS = 40_000L
         const val SCAN_WINDOW_MS = 8_000L
         const val SCAN_PAUSE_MS = 1_500L
+        /** Time for the last S to leave before the link closes: a write takes up to 80 ms here. */
+        const val LAST_STOP_MS = 150L
+        val STOP_BYTES: ByteArray = STOP_LINE.toByteArray(Charsets.US_ASCII)
         const val PICK_TIMEOUT_MS = 12_000L
         /** A device not heard for this long drops off the operator's list. */
         const val NEARBY_TTL_MS = 25_000L

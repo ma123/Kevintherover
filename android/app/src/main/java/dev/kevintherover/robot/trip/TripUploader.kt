@@ -28,6 +28,8 @@ class TripUploader(
     private val store: TripStore,
     private val client: () -> SupabaseClient?,
     private val callLive: () -> Boolean,
+    /** The paired robot this phone is now, or null while it is not paired. */
+    private val currentRobot: () -> String?,
 ) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -54,21 +56,24 @@ class TripUploader(
         while (true) {
             wake.receive()
             while (true) {
-                val waiting = store.pending()
+                val waiting = uploadable()
                 if (waiting.isEmpty()) break
                 if (callLive()) {
                     // Try again in a minute; a kick at the trip's end comes anyway.
                     withTimeoutOrNull(LIVE_RECHECK_MS) { wake.receive() }
                     continue
                 }
-                val ok = try {
-                    waiting.forEach { upload(it) }
-                    true
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    Log.e(TAG, "trip upload failed, attempt $attempt", error)
-                    false
+                var ok = true
+                for (trip in waiting) {
+                    try {
+                        upload(trip)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        // One trip the server refuses must not hold back the ones after it.
+                        Log.e(TAG, "trip ${trip.id} upload failed, attempt $attempt", error)
+                        ok = false
+                    }
                 }
                 if (ok) {
                     attempt = 0
@@ -78,6 +83,22 @@ class TripUploader(
                 attempt += 1
                 // A new network or a finished trip cuts the wait short.
                 withTimeoutOrNull(wait) { wake.receive() }
+            }
+        }
+    }
+
+    /** Finished trips of the current robot. Trips of a robot this phone no longer is are dropped. */
+    private fun uploadable(): List<TripMeta> {
+        val current = currentRobot()
+        return store.pending().filter { meta ->
+            when (tripFate(meta.robotId, current)) {
+                TripFate.Upload -> true
+                TripFate.Wait -> false
+                TripFate.Drop -> {
+                    Log.i(TAG, "trip ${meta.id} was recorded by robot ${meta.robotId}, not $current: dropped")
+                    store.delete(meta.id)
+                    false
+                }
             }
         }
     }
