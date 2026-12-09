@@ -116,6 +116,9 @@ class RobotCall(
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
     private var videoSender: RtpSender? = null
+    /** The call that the latest offer replaces; its late bye must not end the new call. */
+    private var replacedSession: String? = null
+
     /** The window that took over last, and when (elapsedRealtime). See TAKEOVER_HOLD_MS. */
     private var takenOverBy: String? = null
     private var takenOverAt = 0L
@@ -179,6 +182,8 @@ class RobotCall(
                     takenOverBy = message.session
                     takenOverAt = SystemClock.elapsedRealtime()
                 }
+                // The call being replaced may still send its bye before the new one is set up.
+                if (current != null && current != message.session) replacedSession = current
                 Log.i(TAG, "offer received ${message.session}")
                 onStage("Call: offer received")
                 accept(message.session, message.sdp)
@@ -189,7 +194,10 @@ class RobotCall(
                 takeCandidate(message.session, init)
             }
             is ByeSignal -> {
-                if (message.session == session) {
+                // A bye from the call a new offer is replacing: the replaced window saw its
+                // call close and said goodbye. Hanging up now would cancel the answer to the
+                // new window (accept() checks generation), and it waited 15 s for nothing.
+                if (message.session == session && message.session != replacedSession) {
                     onBye()
                     hangup(sendBye = false)
                     onCommand(dev.kevintherover.robot.protocol.StopCommand())
