@@ -70,7 +70,7 @@ It is a live view, not a recorder: no motion alerts, no cloud history, no night 
 | Piece | Job | Tech |
 | --- | --- | --- |
 | **Phone** (`android/`) | Camera, microphone, speaker, GPS, sensors, mobile data. Answers the operator's call. Talks to the motor board. | Kotlin, Jetpack Compose, WebRTC, Supabase |
-| **Web app** (`web/`) | Landing page, guides, sign-in, mission control, ICE/TURN credentials. | Next.js 15, React 19, Tailwind 4 |
+| **Web app** (`web/`) | Landing page, guides, sign-in, mission control, ICE/TURN credentials. | Next.js 16, React 19, Tailwind 4 |
 | **Database and signaling** (`supabase/`) | Robots, pairing codes, trips. Private Realtime channel per robot for WebRTC signaling and presence. | Supabase Postgres, Auth, Realtime |
 | **TURN relay** | Carries the call when a phone is on LTE behind carrier NAT. | Cloudflare Realtime TURN |
 | **Motor board** (`firmware/`) | Turns the wheels. Understands `D <left> <right>`, `S`, and reports `B <millivolts>`. | Arduino Nano + HM-10 + 2× L9110S |
