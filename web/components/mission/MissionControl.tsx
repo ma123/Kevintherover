@@ -243,12 +243,20 @@ export function MissionControl({
     return () => window.clearTimeout(timer);
   }, [stopNote]);
 
+  /** Whether the talk button or T is held right now, read after an await. */
+  const talkHeld = useRef(false);
+  /** The microphone request in flight, so a second press does not open a second microphone. */
+  const micRequest = useRef<Promise<MediaStreamTrack | null> | null>(null);
+
   async function holdTalk(down: boolean) {
     if (!selectedId) return;
+    talkHeld.current = down;
     if (down && !micTrack) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const track = stream.getAudioTracks()[0] ?? null;
+        micRequest.current ??= navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then((stream) => stream.getAudioTracks()[0] ?? null);
+        const track = await micRequest.current;
         if (!track) throw new Error("no audio track");
         setMicTrack(track);
         await fleet.attachMic(track);
@@ -259,7 +267,11 @@ export function MissionControl({
         setTalking(false);
         fleet.setPtt(false);
         return;
+      } finally {
+        micRequest.current = null;
       }
+      // Let go while the browser asked for the microphone (often to click Allow): stay quiet.
+      if (!talkHeld.current) return;
     }
     setTalking(down);
     fleet.setPtt(down);
