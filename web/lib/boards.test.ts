@@ -54,6 +54,22 @@ describe("boards", () => {
     );
   });
 
+  it("keeps the list in a steady order while the signal changes", () => {
+    const nearby = (rssi: [number, number, number, number]) => [
+      { id: "11:11", name: null, rssi: rssi[0], known: false },
+      { id: "22:22", name: "TV", rssi: rssi[1], known: false },
+      { id: "33:33", name: "[VEXLE2]", rssi: rssi[2], known: true },
+      { id: "44:44", name: "Speaker", rssi: rssi[3], known: false },
+    ];
+    const order = (rssi: [number, number, number, number]) =>
+      boardChoices("kevin", [
+        { id: "kevin", name: "Kevin", live: true, board: { ...connected(A), nearby: nearby(rssi) } },
+      ]).map((choice) => choice.id);
+    const expected = ["33:33", "44:44", "22:22", "11:11"];
+    assert.deepEqual(order([-40, -90, -70, -60]), expected);
+    assert.deepEqual(order([-95, -41, -80, -45]), expected);
+  });
+
   it("moves a board: the holder lets go first", () => {
     assert.deepEqual(planAssign(fleet, "kevin", B), {
       release: ["kevin2"],
