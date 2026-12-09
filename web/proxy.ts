@@ -1,7 +1,9 @@
 import { type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
-export async function middleware(request: NextRequest) {
+// Next.js 16 renamed middleware to proxy. It runs on Node.js now (the old middleware
+// ran on the edge runtime); the Supabase session refresh works the same on both.
+export async function proxy(request: NextRequest) {
   return updateSession(request);
 }
 

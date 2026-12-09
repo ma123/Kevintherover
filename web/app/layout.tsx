@@ -46,7 +46,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${body.variable} ${display.variable}`}>
+    <html lang="en" className={`${body.variable} ${display.variable}`} data-scroll-behavior="smooth">
       <body className="min-h-screen bg-cream font-sans text-ink antialiased">
         {children}
         <Analytics />
