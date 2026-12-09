@@ -65,8 +65,13 @@ data class CandidateSignal(
 ) : SignalMessage
 
 sealed interface OperatorCommand
-data class DriveCommand(val l: Int, val r: Int) : OperatorCommand
-data object StopCommand : OperatorCommand
+/**
+ * n: the operator's rising number for drive and stop, so a drive that arrives after a
+ * newer stop can be dropped (see DriveGate). Null from an older web app, or a stop the
+ * phone makes itself.
+ */
+data class DriveCommand(val l: Int, val r: Int, val n: Long? = null) : OperatorCommand
+data class StopCommand(val n: Long? = null) : OperatorCommand
 data class CamCommand(val facing: String) : OperatorCommand
 data class QualityCommand(val level: String) : OperatorCommand
 data class MicCommand(val on: Boolean) : OperatorCommand
@@ -265,11 +270,11 @@ fun parsePower(value: JsonElement?): String? {
 fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
     val record = value as? JsonObject ?: return null
     return when (record.text("t")) {
-        "stop" -> StopCommand
+        "stop" -> StopCommand(record.sequence())
         "drive" -> {
             val l = record.num("l") ?: return null
             val r = record.num("r") ?: return null
-            DriveCommand(clampDrive(l), clampDrive(r))
+            DriveCommand(clampDrive(l), clampDrive(r), record.sequence())
         }
         "cam" -> record.text("facing")?.takeIf { it == "front" || it == "back" }?.let { CamCommand(it) }
         "quality" -> record.text("level")?.takeIf { it == "thumb" || it == "full" }?.let { QualityCommand(it) }
@@ -296,6 +301,16 @@ private fun JsonObject.num(key: String): Double? {
     if (primitive.isString) return null
     return primitive.doubleOrNull?.takeIf { it.isFinite() }
 }
+
+/** The optional "n" of drive and stop: a whole number of 0 or more, or null. */
+private fun JsonObject.sequence(): Long? {
+    val value = num("n") ?: return null
+    if (value < 0 || value != kotlin.math.floor(value) || value > MAX_SEQUENCE) return null
+    return value.toLong()
+}
+
+/** 2^53: the largest whole number a browser counts exactly. */
+private const val MAX_SEQUENCE = 9_007_199_254_740_992.0
 
 private fun JsonObject.bool(key: String): Boolean? {
     val primitive = this[key] as? JsonPrimitive ?: return null

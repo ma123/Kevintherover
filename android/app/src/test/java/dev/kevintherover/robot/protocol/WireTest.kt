@@ -95,6 +95,23 @@ class WireTest {
     }
 
     @Test
+    fun readsTheOptionalSequenceOfDriveAndStop() {
+        assertEquals(
+            DriveCommand(10, 20, n = 42),
+            parseOperatorCommand(Json.parseToJsonElement("""{"t":"drive","l":10,"r":20,"n":42}""")),
+        )
+        assertEquals(StopCommand(n = 43), parseOperatorCommand(Json.parseToJsonElement("""{"t":"stop","n":43}""")))
+        assertEquals(StopCommand(), parseOperatorCommand(Json.parseToJsonElement("""{"t":"stop"}""")))
+        // A number that is not a whole count is ignored, the command still works.
+        assertEquals(
+            DriveCommand(10, 20),
+            parseOperatorCommand(Json.parseToJsonElement("""{"t":"drive","l":10,"r":20,"n":1.5}""")),
+        )
+        assertEquals(StopCommand(), parseOperatorCommand(Json.parseToJsonElement("""{"t":"stop","n":"7"}""")))
+        assertEquals(StopCommand(), parseOperatorCommand(Json.parseToJsonElement("""{"t":"stop","n":-1}""")))
+    }
+
+    @Test
     fun telemetryOmitsGroupsThePhoneDoesNotHave() {
         val json = telemetryJson(TelemetryMessage(ts = 10, uptimeS = 4))
         assertEquals("telemetry", json["t"]?.jsonPrimitive?.content)

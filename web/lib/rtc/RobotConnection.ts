@@ -46,6 +46,8 @@ export class RobotConnection {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private stopTimer: ReturnType<typeof setInterval> | null = null;
+  /** Number of the last drive or stop sent, so the phone can drop one that arrives late. */
+  private sequence = 0;
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private answerTimer: ReturnType<typeof setTimeout> | null = null;
   private failCount = 0;
@@ -145,17 +147,17 @@ export class RobotConnection {
   drive(left: number, right: number): void {
     // The operator drives again: a stop still repeating would cut the new drive.
     this.clearStopRepeats();
-    this.sendCommand({ t: "drive", l: left, r: right });
+    this.sendCommand({ t: "drive", l: left, r: right, n: this.nextSequence() });
   }
 
   /** Sends stop now and again on the next drive ticks, in case a packet is lost. */
   stop(): void {
     this.clearStopRepeats();
-    this.sendCommand({ t: "stop" });
+    this.sendCommand({ t: "stop", n: this.nextSequence() });
     let left = STOP_REPEATS - 1;
     if (left <= 0) return;
     this.stopTimer = setInterval(() => {
-      this.sendCommand({ t: "stop" });
+      this.sendCommand({ t: "stop", n: this.nextSequence() });
       left -= 1;
       if (left <= 0) this.clearStopRepeats();
     }, 1000 / DRIVE_HZ);
@@ -334,7 +336,9 @@ export class RobotConnection {
       this.failCount = 0;
       this.publish({ link: "live", error: null });
     }
-    if (this.announced) return;
+    // The call can report "connected" before the control channel opens. Commands sent
+    // then are dropped, so announce on the channel's open instead.
+    if (this.announced || this.channel?.readyState !== "open") return;
     this.announced = true;
     this.sendCommand({ t: "quality", level: this.desired });
     this.sendCommand({ t: "mic", on: this.micOn });
@@ -490,6 +494,11 @@ export class RobotConnection {
   private stopPing(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
+  }
+
+  private nextSequence(): number {
+    this.sequence += 1;
+    return this.sequence;
   }
 
   private clearStopRepeats(): void {

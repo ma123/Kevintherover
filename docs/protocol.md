@@ -83,8 +83,8 @@ JSON text. The phone may omit telemetry groups it does not have.
 Operator to phone:
 
 ```json
-{ "t": "drive", "l": 0, "r": 0 }
-{ "t": "stop" }
+{ "t": "drive", "l": 0, "r": 0, "n": 41 }
+{ "t": "stop", "n": 42 }
 { "t": "cam", "facing": "back" }
 { "t": "quality", "level": "thumb" }
 { "t": "mic", "on": true }
@@ -175,7 +175,7 @@ B <mV>       motor battery, 1 Hz  example: B 7600
 
 1. The board stops the motors if no command arrives for 400 ms. The Nano sketch is `firmware/arduino-hm10/arduino-hm10.ino`.
 2. The phone writes to the board at 20 Hz. If no drive arrives from the operator for 500 ms, it sends `S`. On data-channel close, ICE failure, or `bye`, it sends `S` immediately.
-3. The browser sends stop to the selected robot on window blur, a hidden tab, joystick release, or gamepad disconnect. Stop also happens on Space. STOP ALL (and Esc) stops every connected robot. The control channel does not retransmit, so every stop is sent 3 times, 50 ms apart; a drive in between cancels the rest.
+3. The browser sends stop to the selected robot on window blur, a hidden tab, joystick release, or gamepad disconnect. Stop also happens on Space. STOP ALL (and Esc) stops every connected robot. The control channel does not retransmit, so every stop is sent 3 times, 50 ms apart; a drive in between cancels the rest. Each drive and stop carries `n`, a number that rises with every one the window sends. The phone keeps the newest `n` seen on the current control channel and drops a drive whose `n` is not above it, so a drive delivered after a newer stop does not start the wheels again. A stop always passes. A command without `n` (an older web app) passes too.
 
 ## Call lifetime
 

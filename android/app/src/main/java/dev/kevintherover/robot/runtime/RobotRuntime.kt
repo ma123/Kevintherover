@@ -120,7 +120,7 @@ class RobotRuntime(private val app: Application) {
     private val mission = Mutex()
     // Trips: written on their own IO coroutine, uploaded when there is internet.
     private val tripStore = TripStore(app.filesDir)
-    private val tripUploader = TripUploader(app, tripStore, client = { client }, callLive = { linkLive })
+    private val tripUploader = TripUploader(app, tripStore, client = { client }, callLive = { linkLive }, currentRobot = { missionId })
     private val trips = TripRecorder(tripStore, onFinished = { tripUploader.kick() })
 
     init {
@@ -251,6 +251,8 @@ class RobotRuntime(private val app: Application) {
                             stopMission(stopService = false)
                             try {
                                 startMission(supabase, row.robotId)
+                                // Trips wait for the robot they belong to; it is known now.
+                                tripUploader.kick()
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Exception) {
