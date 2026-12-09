@@ -51,6 +51,18 @@ export function boardOwners(robots: RobotBoards[]): Map<string, { id: string; na
  * A connected HM-10 stops advertising, so those only show up through their owner's telemetry.
  * Boards the robot hears come first (strongest first), then the ones held elsewhere.
  */
+/**
+ * The list refreshes every second while the phone listens. Sorted by signal, rows swapped
+ * places under the pointer and a click landed on another device. Known boards first, then
+ * named devices by name, then the rest by address; the bars still show the signal.
+ */
+function steadyOrder(a: NearbyBoard, b: NearbyBoard): number {
+  if (a.known !== b.known) return a.known ? -1 : 1;
+  if (Boolean(a.name) !== Boolean(b.name)) return a.name ? -1 : 1;
+  const byName = (a.name ?? "").localeCompare(b.name ?? "", "en", { sensitivity: "base" });
+  return byName !== 0 ? byName : a.id.localeCompare(b.id);
+}
+
 export function boardChoices(robotId: string, robots: RobotBoards[]): BoardChoice[] {
   const self = robots.find((robot) => robot.id === robotId);
   const owners = boardOwners(robots);
@@ -58,7 +70,7 @@ export function boardChoices(robotId: string, robots: RobotBoards[]): BoardChoic
   const seen = new Set<string>();
   const ownId = self?.board?.ble === "connected" ? self.board.id : undefined;
   if (ownId) seen.add(ownId);
-  const heard: NearbyBoard[] = [...(self?.board?.nearby ?? [])].sort((a, b) => b.rssi - a.rssi);
+  const heard: NearbyBoard[] = [...(self?.board?.nearby ?? [])].sort(steadyOrder);
   for (const item of heard) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);

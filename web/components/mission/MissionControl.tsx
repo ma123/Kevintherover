@@ -1083,7 +1083,15 @@ export function MissionControl({
               ) : null}
             </section>
 
-            {selected ? <TelemetryPanel telemetry={telemetry} pingMs={selectedSnap?.pingMs ?? null} /> : null}
+            {/* Only while live: after a hang-up or standby it kept the last call's 720p,
+                ping and "Connected" board as if Kevin were still on the line. The map keeps
+                the last position. */}
+            {selected ? (
+              <TelemetryPanel
+                telemetry={selectedSnap?.link === "live" ? telemetry : null}
+                pingMs={selectedSnap?.link === "live" ? (selectedSnap.pingMs ?? null) : null}
+              />
+            ) : null}
           </div>
 
           <aside className="grid content-start gap-3">
