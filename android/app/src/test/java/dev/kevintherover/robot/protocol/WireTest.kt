@@ -130,6 +130,15 @@ class WireTest {
     }
 
     @Test
+    fun parsesModes() {
+        assertEquals("camera", parseMode(Json.parseToJsonElement("""{"mode":"camera"}""")))
+        assertEquals("robot", parseMode(Json.parseToJsonElement("""{"mode":"robot"}""")))
+        assertNull(parseMode(Json.parseToJsonElement("""{"mode":"drone"}""")))
+        assertNull(parseMode(Json.parseToJsonElement("""{"type":"wake"}""")))
+        assertNull(parseMode(null))
+    }
+
+    @Test
     fun parsesPowerCommands() {
         assertEquals("wake", parsePower(Json.parseToJsonElement("""{"type":"wake"}""")))
         assertEquals("standby", parsePower(Json.parseToJsonElement("""{"type":"standby"}""")))

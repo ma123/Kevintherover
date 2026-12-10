@@ -20,6 +20,11 @@ import kotlin.math.round
 const val SIGNAL_EVENT = "signal"
 /** Operator to phone: { "type": "wake" | "standby" | "off" }. Reaches the phone without a call. */
 const val POWER_EVENT = "power"
+
+/** Mission control switching between robot and camera: { "mode": "robot" | "camera" }. */
+const val MODE_EVENT = "mode"
+const val MODE_ROBOT = "robot"
+const val MODE_CAMERA = "camera"
 const val POWER_AWAKE = "awake"
 const val POWER_STANDBY = "standby"
 const val DATA_CHANNEL_LABEL = "control"
@@ -265,6 +270,12 @@ fun parseSignal(value: JsonElement?): SignalMessage? {
 fun parsePower(value: JsonElement?): String? {
     val record = value as? JsonObject ?: return null
     return record.text("type")?.takeIf { it == "wake" || it == "standby" || it == "off" }
+}
+
+/** "robot" or "camera" from a mode broadcast or the robot row; null for anything else. */
+fun parseMode(value: JsonElement?): String? {
+    val record = value as? JsonObject ?: return null
+    return record.text("mode")?.takeIf { it == MODE_ROBOT || it == MODE_CAMERA }
 }
 
 fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {

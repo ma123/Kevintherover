@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   clampDrive,
+  isRobotMode,
   parseOperatorCommand,
   parsePowerCommand,
   parseRobotMessage,
@@ -219,5 +220,15 @@ describe("power", () => {
       }),
       { online: true, standby: false },
     );
+  });
+});
+
+describe("isRobotMode", () => {
+  it("knows the two modes and nothing else", () => {
+    assert.equal(isRobotMode("robot"), true);
+    assert.equal(isRobotMode("camera"), true);
+    assert.equal(isRobotMode("Camera"), false);
+    assert.equal(isRobotMode(""), false);
+    assert.equal(isRobotMode(null), false);
   });
 });

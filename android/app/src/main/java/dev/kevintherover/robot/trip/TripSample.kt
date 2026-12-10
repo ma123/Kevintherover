@@ -39,7 +39,7 @@ data class TripMeta(
     @SerialName("robot_id") val robotId: String,
     @SerialName("started_at") val startedAt: Long,
     @SerialName("ended_at") val endedAt: Long? = null,
-    /** "bye", "standby", "off", "idle", or "restart" for a trip found unfinished at start-up. */
+    /** "bye", "standby", "off", "idle", "mode" (switched to camera), or "restart" for a trip found unfinished at start-up. */
     @SerialName("ended_by") val endedBy: String? = null,
     /** Samples already stored in Supabase, so an interrupted upload resumes. */
     @SerialName("points_uploaded") val pointsUploaded: Int = 0,

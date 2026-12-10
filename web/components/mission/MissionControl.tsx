@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { signOut } from "@/app/app/actions";
+import { setRobotMode, signOut } from "@/app/app/actions";
 import { SiteHeader } from "@/components/SiteHeader";
 import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
@@ -19,7 +19,7 @@ import { formatWhen } from "@/lib/format";
 import { metersBetween } from "@/lib/sim-motion";
 import { MISSION_M, missionPercent } from "@/lib/trips";
 import { zoomLabel, zoomTransform } from "@/lib/zoom";
-import { eventCopy, type CameraFacing, type PowerCommand } from "@/lib/protocol";
+import { eventCopy, ROBOT_MODES, type CameraFacing, type PowerCommand, type RobotMode } from "@/lib/protocol";
 import type { ConnectionSnapshot, LinkState } from "@/lib/rtc/snapshot";
 import {
   clampSpeedLimit,
@@ -47,6 +47,7 @@ export type ListedRobot = {
   name: string;
   lastSeenAt: string;
   createdAt: string;
+  mode: RobotMode;
 };
 
 const linkLabel: Record<LinkState, string> = {
@@ -123,11 +124,16 @@ export function MissionControl({
   const [adding, setAdding] = useState(false);
   const [powerNote, setPowerNote] = useState<{ id: string; type: PowerCommand["type"] } | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  /** Mode switches made here, ahead of the server list. */
+  const [modes, setModes] = useState<Record<string, RobotMode>>({});
+  const [modeNote, setModeNote] = useState<{ id: string; text: string } | null>(null);
   const [showTools, setShowTools] = useState(false);
   /** The stage fills the whole screen: for phones in landscape, and for anyone who wants it. */
   const [immersive, setImmersive] = useState(false);
 
   const selected = robots.find((robot) => robot.id === selectedId) ?? null;
+  const modeOf = (robot: ListedRobot): RobotMode => modes[robot.id] ?? robot.mode;
+  const cameraMode = selected ? modeOf(selected) === "camera" : false;
   const selectedSnap = selectedId ? snapshots.get(selectedId) : undefined;
   const liveCount = robots.filter((robot) => snapshots.get(robot.id)?.link === "live").length;
   const standbyCount = robots.filter((robot) => snapshots.get(robot.id)?.standby).length;
@@ -191,6 +197,30 @@ export function MissionControl({
     fleet.setFacing(facing);
     fleet.select(id);
     fleet.setHear(false);
+  }
+
+  /**
+   * Robot or camera. The phone hears it at once over the channel; the row keeps it for
+   * restarts. If saving fails, the switch is undone here and on the phone.
+   */
+  async function switchMode(robot: ListedRobot, mode: RobotMode) {
+    const before = modeOf(robot);
+    if (before === mode) return;
+    if (mode === "camera") setWheels({ l: 0, r: 0 });
+    setModes((current) => ({ ...current, [robot.id]: mode }));
+    setModeNote(null);
+    fleet.mode(robot.id, mode);
+    let result: Awaited<ReturnType<typeof setRobotMode>> = null;
+    try {
+      result = await setRobotMode(robot.id, mode);
+    } catch (error) {
+      console.error("set robot mode failed", error);
+    }
+    if (!result?.ok) {
+      setModes((current) => ({ ...current, [robot.id]: before }));
+      fleet.mode(robot.id, before);
+      setModeNote({ id: robot.id, text: result?.message ?? "I couldn't switch the mode. Try again." });
+    }
   }
 
   function sendPower(id: string, type: PowerCommand["type"]) {
@@ -343,6 +373,8 @@ export function MissionControl({
     stick,
     target: selectedId,
     onDrive(value) {
+      // A camera does not drive; the phone ignores it too.
+      if (cameraMode) return;
       fleet.drive(value);
       setWheels((current) => (current.l === value.l && current.r === value.r ? current : value));
     },
@@ -853,7 +885,7 @@ export function MissionControl({
                 <p className="absolute bottom-3 right-3 border-2 border-ink bg-rust px-3 py-1 text-sm font-semibold text-ink lg:right-3" role="status">
                   ● You&apos;re on {selected?.name ?? "Kevin"}&apos;s speaker
                 </p>
-              ) : (
+              ) : cameraMode ? null : (
                 <div className="touch-only absolute bottom-3 right-3">
                   <Joystick onChange={setStick} disabled={!live} />
                 </div>
@@ -877,6 +909,12 @@ export function MissionControl({
             <div
               className={`flex-wrap items-center gap-x-6 gap-y-3 border-t-2 border-ink px-4 py-3 ${immersive ? "hidden" : "flex"}`}
             >
+              {cameraMode ? (
+                <p className="min-w-48 flex-1 text-sm">
+                  <strong>Camera mode.</strong> Driving is off; {selected?.name ?? "the robot"} stays awake and watches.
+                </p>
+              ) : (
+              <>
               <div className="hidden min-w-40 sm:block" aria-label={`Wheels: left ${wheels.l}, right ${wheels.r}`}>
                 <p className="text-xs font-semibold uppercase tracking-[0.1em]">Wheels</p>
                 {(["l", "r"] as const).map((side) => {
@@ -913,6 +951,8 @@ export function MissionControl({
                   className="mt-1 w-full accent-field"
                 />
               </div>
+              </>
+              )}
 
               <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
                 <div role="group" aria-label="Camera" className="col-span-2 flex border-2 border-ink">
@@ -988,6 +1028,36 @@ export function MissionControl({
               <div
                 className={`flex-wrap items-center gap-2 border-t-2 border-ink px-4 py-2.5 ${immersive ? "hidden" : "flex"}`}
               >
+                {selected ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="mr-1 text-xs font-semibold uppercase tracking-[0.1em]">Mode</span>
+                    <div role="group" aria-label="Mode" className="flex border-2 border-ink">
+                      {ROBOT_MODES.map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          aria-pressed={modeOf(selected) === mode}
+                          onClick={() => void switchMode(selected, mode)}
+                          title={
+                            mode === "robot"
+                              ? "Drive, motor board, and trips."
+                              : "A security camera: no driving, stays awake with nobody watching."
+                          }
+                          className={`min-h-10 px-3 text-sm font-semibold first:border-r-2 first:border-ink ${
+                            modeOf(selected) === mode ? "bg-ink text-cream" : "bg-white/60 hover:bg-sun/40"
+                          }`}
+                        >
+                          {mode === "robot" ? "Robot" : "Camera"}
+                        </button>
+                      ))}
+                    </div>
+                    {modeNote?.id === selected.id ? (
+                      <span className="text-sm" role="alert">
+                        {modeNote.text}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 {selected && selectedSnap && (selectedSnap.online || selectedSnap.standby) ? (
                   <div className="flex flex-wrap items-center gap-2" aria-label="Power">
                     <span className="mr-1 text-xs font-semibold uppercase tracking-[0.1em]">Mission</span>
@@ -1004,7 +1074,11 @@ export function MissionControl({
                         type="button"
                         onClick={() => sendPower(selected.id, "standby")}
                         disabled={powerNote?.id === selected.id && powerNote.type === "standby"}
-                        title="Turns the camera off and keeps the robot reachable. It also does this by itself after 10 minutes with nobody watching."
+                        title={
+                          cameraMode
+                            ? "Turns the camera off and keeps it reachable."
+                            : "Turns the camera off and keeps the robot reachable. It also does this by itself after 10 minutes with nobody watching."
+                        }
                         className="min-h-10 border-2 border-ink bg-white/60 px-3 text-sm font-semibold hover:bg-sun/40 disabled:opacity-60"
                       >
                         {powerNote?.id === selected.id && powerNote.type === "standby" ? "Ending…" : "End mission"}
@@ -1040,6 +1114,8 @@ export function MissionControl({
                   </div>
                 ) : null}
                 <div className="ml-auto hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink/85 xl:flex">
+              {cameraMode ? null : (
+                <>
               <span>
                 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive
               </span>
@@ -1049,6 +1125,8 @@ export function MissionControl({
               <span>
                 <kbd>Space</kbd> stop this one
               </span>
+                </>
+              )}
               <span>
                 <kbd>Esc</kbd> stop all
               </span>
@@ -1061,7 +1139,7 @@ export function MissionControl({
               <span>
                 <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom
               </span>
-              <span className="text-ink/75">Gamepad: stick drives, A stops</span>
+              {cameraMode ? null : <span className="text-ink/75">Gamepad: stick drives, A stops</span>}
                 </div>
                 {selected ? (
                   <button
@@ -1113,7 +1191,7 @@ export function MissionControl({
                 <strong>{drivenKm.toFixed(2)} km</strong> driven this session
               </p>
             </section>
-            {selected ? (
+            {selected && !cameraMode ? (
               <BoardPicker
                 robots={boardRobots}
                 selectedId={selected.id}
@@ -1121,7 +1199,7 @@ export function MissionControl({
                 onSearch={(robotId) => fleet.searchBoards(robotId)}
                 onRelease={(robotId) => fleet.releaseBoard(robotId)}
               />
-            ) : (
+            ) : selected ? null : (
               <p className="border-2 border-dashed border-ink p-4 text-sm">
                 Pick a robot to see its battery, link, motion, and motor board.
               </p>

@@ -8,6 +8,7 @@ import {
   normalizePairCode,
   normalizeRobotId,
 } from "@/lib/pair-code";
+import { isRobotMode } from "@/lib/protocol";
 import { createClient } from "@/lib/supabase/server";
 
 export type ActionResult = { ok: boolean; message: string } | null;
@@ -89,6 +90,34 @@ export async function renameRobot(
 
   revalidatePath("/app");
   return { ok: true, message: "Name saved." };
+}
+
+/**
+ * Robot or camera. Saved on the robot row, so the phone keeps it across restarts; the
+ * caller also broadcasts it so the phone switches at once.
+ */
+export async function setRobotMode(id: string, mode: string): Promise<ActionResult> {
+  const robotId = normalizeRobotId(id);
+  if (!robotId) return { ok: false, message: "I couldn't find that robot." };
+  if (!isRobotMode(mode)) return { ok: false, message: "Pick robot or camera." };
+
+  const gate = await operator();
+  if (!gate.user) return { ok: false, message: gate.message ?? "Sign in to drive a robot." };
+
+  const { data, error } = await gate.supabase
+    .from("robots")
+    .update({ mode })
+    .eq("id", robotId)
+    .select("id");
+
+  if (error) {
+    console.error("set robot mode failed", error);
+    return { ok: false, message: "I couldn't switch the mode. Try again." };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false, message: "You can only switch your own robot." };
+  }
+  return { ok: true, message: mode === "camera" ? "Camera mode." : "Robot mode." };
 }
 
 export async function removeRobot(

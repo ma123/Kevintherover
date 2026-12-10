@@ -12,12 +12,15 @@ import dev.kevintherover.robot.call.SignalLink
 import dev.kevintherover.robot.drive.BoardPacer
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
+import dev.kevintherover.robot.net.fetchRobotMode
 import dev.kevintherover.robot.net.registerDevice
 import dev.kevintherover.robot.protocol.BoardCommand
 import dev.kevintherover.robot.protocol.BoardReleaseCommand
 import dev.kevintherover.robot.protocol.BoardSearchCommand
 import dev.kevintherover.robot.protocol.DRIVE_WATCHDOG_MS
 import dev.kevintherover.robot.protocol.DriveCommand
+import dev.kevintherover.robot.protocol.MODE_CAMERA
+import dev.kevintherover.robot.protocol.MODE_ROBOT
 import dev.kevintherover.robot.protocol.MicCommand
 import dev.kevintherover.robot.protocol.OperatorCommand
 import dev.kevintherover.robot.protocol.POWER_AWAKE
@@ -97,6 +100,9 @@ class RobotRuntime(private val app: Application) {
     @Volatile private var userStopped = prefs.getBoolean(STOPPED, false)
     // Survives a restart, so a phone left on standby does not come back with the camera on.
     @Volatile private var inStandby = prefs.getBoolean(STANDBY, false)
+    // Camera mode: a security camera. No driving, no motor board, no trips, and no
+    // automatic standby. Kept across restarts; the robot row is the source of truth.
+    @Volatile private var cameraMode = prefs.getString(MODE, MODE_ROBOT) == MODE_CAMERA
     // Last time an operator's call was live, for the automatic standby.
     @Volatile private var lastOperatorAt = 0L
     @Volatile private var linkLive = false
@@ -201,6 +207,62 @@ class RobotRuntime(private val app: Application) {
         prefs.edit().putBoolean(STANDBY, value).apply()
     }
 
+    /**
+     * Robot or camera, from mission control's broadcast or the robot row. Camera: wheels
+     * stop, the board is let go (not forgotten), the trip ends, and a phone on standby
+     * wakes, because a security camera watches with nobody there. Robot: the board comes
+     * back and the 10-minute standby counts from now.
+     */
+    fun applyMode(mode: String) {
+        scope.launch {
+            mission.withLock {
+                val camera = mode == MODE_CAMERA
+                if (camera == cameraMode) return@withLock
+                cameraMode = camera
+                prefs.edit().putString(MODE, mode).apply()
+                Log.i(TAG, "mode $mode")
+                if (missionId == null || userStopped) return@withLock
+                if (camera) {
+                    synchronized(driveLock) { lastDriveAt = 0L }
+                    trips.stop(System.currentTimeMillis(), "mode")
+                    val oldBoard = board
+                    board = null
+                    withContext(Dispatchers.Main) {
+                        oldBoard?.send(STOP_LINE)
+                        oldBoard?.stop()
+                    }
+                } else if (call != null && board == null) {
+                    board = startBoard()
+                }
+                lastOperatorAt = SystemClock.elapsedRealtime()
+            }
+            if (mode == MODE_CAMERA) resume()
+            refreshFace()
+        }
+    }
+
+    private suspend fun startBoard(): MotorBoard {
+        val started = MotorBoard(app)
+        withContext(Dispatchers.Main) {
+            started.onEvent = { kind -> onRobotEvent(kind) }
+            started.start()
+        }
+        started.setFast(linkLive)
+        return started
+    }
+
+    /** The row's mode: before a mission just remember it; during one, switch. */
+    private fun syncMode(mode: String) {
+        val camera = mode == MODE_CAMERA
+        if (camera == cameraMode) return
+        if (missionId == null) {
+            cameraMode = camera
+            prefs.edit().putString(MODE, mode).apply()
+        } else {
+            applyMode(mode)
+        }
+    }
+
     private fun onPower(type: String) {
         when (type) {
             "wake" -> resume()
@@ -238,6 +300,17 @@ class RobotRuntime(private val app: Application) {
                 tripUploader.kick()
                 val row = registerDevice(supabase, DeviceKey.get(app))
                 _ui.update { it.copy(message = null) }
+                // The owner may have switched modes while the phone was away. Before the
+                // mission starts, so a camera never connects to the motor board.
+                if (row.paired) {
+                    try {
+                        fetchRobotMode(supabase, row.robotId)?.let { mode -> syncMode(mode) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w(TAG, "mode check failed", error)
+                    }
+                }
                 mission.withLock {
                     if (userStopped) return@withLock
                     if (row.paired) {
@@ -310,6 +383,7 @@ class RobotRuntime(private val app: Application) {
             },
             power = if (inStandby) POWER_STANDBY else POWER_AWAKE,
             onPower = { type -> onPower(type) },
+            onMode = { mode -> applyMode(mode) },
         )
         signal = link
         if (!inStandby) startActive(supabase)
@@ -320,15 +394,13 @@ class RobotRuntime(private val app: Application) {
 
     /** Board, sensors, camera call, and their loops: everything standby turns off. */
     private suspend fun startActive(supabase: SupabaseClient) {
-        val startedBoard = MotorBoard(app)
+        // A camera has no wheels to drive: no Bluetooth board.
+        board = if (cameraMode) null else startBoard()
         val startedSensors = PhoneSensors(app)
         withContext(Dispatchers.Main) {
-            startedBoard.onEvent = { kind -> onRobotEvent(kind) }
             startedSensors.onEvent = { kind -> onRobotEvent(kind) }
-            startedBoard.start()
             startedSensors.start()
         }
-        board = startedBoard
         sensors = startedSensors
         call = RobotCall(
             context = app,
@@ -470,9 +542,11 @@ class RobotRuntime(private val app: Application) {
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
-            missionId?.let { robotId -> trips.tick(robotId, tripSample(message)) }
+            // A camera stands still: no trips.
+            if (!cameraMode) missionId?.let { robotId -> trips.tick(robotId, tripSample(message)) }
             val now = SystemClock.elapsedRealtime()
-            if (linkLive) {
+            if (linkLive || cameraMode) {
+                // A security camera keeps watching with nobody there.
                 lastOperatorAt = now
             } else if (now - lastOperatorAt > AUTO_STANDBY_MS) {
                 // Nobody has watched for a while: end the mission, stay reachable.
@@ -529,10 +603,14 @@ class RobotRuntime(private val app: Application) {
 
     private fun onCommand(command: OperatorCommand) {
         when (command) {
-            is DriveCommand -> synchronized(driveLock) {
-                left = command.l
-                right = command.r
-                lastDriveAt = SystemClock.elapsedRealtime()
+            is DriveCommand -> {
+                // Camera mode: an old mission control tab may still send drives.
+                if (cameraMode) return
+                synchronized(driveLock) {
+                    left = command.l
+                    right = command.r
+                    lastDriveAt = SystemClock.elapsedRealtime()
+                }
             }
             is StopCommand -> {
                 synchronized(driveLock) { lastDriveAt = 0L }
@@ -618,6 +696,7 @@ class RobotRuntime(private val app: Application) {
         const val PREFS = "kevin-robot"
         const val STOPPED = "stopped"
         const val STANDBY = "standby"
+        const val MODE = "mode"
         const val AUTO_STANDBY_MS = 10 * 60_000L
         const val HELLO_MS = 1_600L
         const val WORRIED_MS = 5_000L

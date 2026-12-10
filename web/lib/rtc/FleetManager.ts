@@ -1,4 +1,4 @@
-import type { CameraFacing, PowerCommand } from "@/lib/protocol";
+import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
 import type { IceServer } from "@/lib/ice";
 import { RobotConnection } from "@/lib/rtc/RobotConnection";
 import type { SignalingPort } from "@/lib/rtc/port";
@@ -75,6 +75,10 @@ export class FleetManager {
     // Wheels stop before the call goes away.
     if (command.type !== "wake") connection.stop();
     connection.power(command);
+  }
+
+  mode(id: string, mode: RobotMode): void {
+    this.connections.get(id)?.mode(mode);
   }
 
   connectBoard(robotId: string, deviceId: string): boolean {

@@ -1,9 +1,11 @@
 package dev.kevintherover.robot.call
 
 import android.util.Log
+import dev.kevintherover.robot.protocol.MODE_EVENT
 import dev.kevintherover.robot.protocol.POWER_EVENT
 import dev.kevintherover.robot.protocol.SIGNAL_EVENT
 import dev.kevintherover.robot.protocol.SignalMessage
+import dev.kevintherover.robot.protocol.parseMode
 import dev.kevintherover.robot.protocol.parsePower
 import dev.kevintherover.robot.protocol.parseSignal
 import dev.kevintherover.robot.protocol.robotChannelTopic
@@ -46,6 +48,8 @@ class SignalLink(
     power: String,
     /** "wake", "standby", or "off" from mission control. */
     private val onPower: (String) -> Unit,
+    /** "robot" or "camera" from mission control. */
+    private val onMode: (String) -> Unit = {},
 ) {
     @Volatile private var power = power
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -146,6 +150,16 @@ class SignalLink(
                         return@collect
                     }
                     onPower(type)
+                }
+            }
+            launch {
+                link.broadcastFlow(MODE_EVENT).collect { broadcast ->
+                    val mode = parseMode((broadcast.payload as? BroadcastPayload.Json)?.value)
+                    if (mode == null) {
+                        Log.w(TAG, "mode message I could not read: ${broadcast.payload}")
+                        return@collect
+                    }
+                    onMode(mode)
                 }
             }
             launch {
