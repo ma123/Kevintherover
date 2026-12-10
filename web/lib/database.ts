@@ -8,6 +8,7 @@ export type Robot = {
   last_seen_at: string;
   created_at: string;
   mode: RobotMode;
+  motion_alerts: boolean;
 };
 
 import type { CameraEvent } from "./camera-events.ts";
@@ -30,6 +31,7 @@ export type Database = {
         Update: {
           name?: string;
           mode?: RobotMode;
+          motion_alerts?: boolean;
         };
         Relationships: [];
       };
@@ -86,6 +88,10 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { km: number; count: number }[];
       };
+      claim_motion_alert: {
+        Args: { p_robot_id: string; p_gap_seconds: number };
+        Returns: boolean;
+      };
       claim_robot: {
         Args: { p_code: string };
         Returns: string;
@@ -93,6 +99,10 @@ export type Database = {
       public_trip_route: {
         Args: { p_trip_id: string };
         Returns: PublicPoint[];
+      };
+      release_motion_alert: {
+        Args: { p_robot_id: string };
+        Returns: undefined;
       };
       register_device: {
         Args: { p_name?: string; p_device_key?: string };

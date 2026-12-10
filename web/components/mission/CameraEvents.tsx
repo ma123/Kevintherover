@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { setMotionAlerts } from "@/app/app/actions";
 import {
   CLIP_BUCKET,
   clipPath,
@@ -31,6 +32,10 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
   const [playFailed, setPlayFailed] = useState(false);
+  // null until loaded; the switch is hidden until then.
+  const [alerts, setAlerts] = useState<boolean | null>(null);
+  const [alertsBusy, setAlertsBusy] = useState(false);
+  const [alertsNote, setAlertsNote] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
@@ -60,7 +65,14 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
       setEvents(data ?? []);
       setNow(Date.now());
     }
+    async function loadAlerts() {
+      const { data, error } = await supabase.from("robots").select("motion_alerts").eq("id", robotId).maybeSingle();
+      if (cancelled) return;
+      if (error) console.error("motion alerts failed", error);
+      else if (data) setAlerts(data.motion_alerts);
+    }
     void load();
+    void loadAlerts();
     const timer = window.setInterval(() => void load(), POLL_MS);
     return () => {
       cancelled = true;
@@ -84,6 +96,15 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
     setPlaying({ id: event.id, at: event.at, url: data.signedUrl });
   }
 
+  async function toggleAlerts(on: boolean) {
+    setAlertsBusy(true);
+    setAlertsNote(null);
+    const result = await setMotionAlerts(robotId, on);
+    setAlertsBusy(false);
+    if (result?.ok) setAlerts(on);
+    else setAlertsNote(result?.message ?? "I couldn't change the alerts. Try again.");
+  }
+
   const today = events ? countSince(events, now) : 0;
 
   return (
@@ -95,6 +116,26 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
         <span className="truncate text-xs">{name}</span>
       </div>
       <div className="p-3 text-sm">
+        {alerts !== null ? (
+          <div className="mb-3 border-b border-ink/20 pb-3">
+            <label className="flex min-h-9 cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={alerts}
+                disabled={alertsBusy}
+                onChange={(event) => void toggleAlerts(event.target.checked)}
+                className="size-4 accent-ink"
+              />
+              <span>E-mail me when something moves</span>
+            </label>
+            <p className="text-xs text-ink/75">At most one e-mail every 10 minutes for this camera.</p>
+            {alertsNote ? (
+              <p role="alert" className="mt-1 text-xs">
+                {alertsNote}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {failed ? (
           <p role="alert">I couldn&apos;t load the motion events. I&apos;ll try again.</p>
         ) : events === null ? (
