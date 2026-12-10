@@ -82,7 +82,7 @@ export function TripDetail({ trip, points, truncated }: { trip: TripRow; points:
             <Stat
               label="Top speed"
               value={kmhFromMps(trip.max_speed_mps)}
-              hint="Fastest stretch of the route. Single GPS readings in the chart can spike higher."
+              hint="Fastest 5 s stretch of the route. Single GPS readings in the chart can spike higher."
             />
             <Stat label="Lowest pack" value={trip.min_motor_mv === null ? "Not measured" : volts(trip.min_motor_mv)} />
             <Stat label="Lowest phone" value={lowestPhone === null ? "–" : `${lowestPhone}%`} />
