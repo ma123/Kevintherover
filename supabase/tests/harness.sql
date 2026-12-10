@@ -68,3 +68,25 @@ grant usage, select on sequence realtime.messages_id_seq to anon, authenticated;
 
 -- Present on every hosted project. The migration adds public.robots to it.
 create publication supabase_realtime;
+
+-- Storage: just the parts the migrations touch. Hosted Supabase owns these tables and
+-- already enables row level security on storage.objects.
+create schema if not exists storage;
+grant usage on schema storage to anon, authenticated;
+create table storage.buckets (
+  id text primary key,
+  name text not null,
+  public boolean default false,
+  file_size_limit bigint,
+  allowed_mime_types text[]
+);
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text references storage.buckets (id),
+  name text,
+  owner uuid,
+  created_at timestamptz default now()
+);
+alter table storage.objects enable row level security;
+grant select, insert, update, delete on storage.objects to authenticated;
+grant select on storage.buckets to authenticated;

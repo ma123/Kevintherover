@@ -34,6 +34,7 @@ import dev.kevintherover.robot.rtc.captureProfile
 import dev.kevintherover.robot.rtc.inboundAudioLevel
 import dev.kevintherover.robot.rtc.readOutboundVideo
 import dev.kevintherover.robot.watch.MotionDetector
+import dev.kevintherover.robot.watch.WatchFrames
 import dev.kevintherover.robot.watch.lumaGrid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +99,8 @@ class RobotCall(
     private val onBye: () -> Unit = {},
     /** Camera mode saw motion with nobody watching; the share of the picture that moved. */
     private val onMotion: (Double) -> Unit = {},
+    /** The watch camera's frames, kept for motion clips. */
+    private val watchFrames: WatchFrames? = null,
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -296,19 +299,29 @@ class RobotCall(
         watchSink = null
         watchCamera = null
         camera.release()
+        watchFrames?.closed()
         Log.i(TAG, "watch closed")
     }
 
-    /** On the capture thread. Two looks a second are plenty for a person walking in. */
+    /**
+     * On the capture thread. Two looks a second are plenty for a person walking in; clips
+     * keep more frames. The frame is converted once for both.
+     */
     private fun sample(frame: VideoFrame) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastSampleAt < WATCH_SAMPLE_MS) return
-        lastSampleAt = now
+        val look = now - lastSampleAt >= WATCH_SAMPLE_MS
+        val keep = watchFrames?.wants(now) == true
+        if (!look && !keep) return
         val i420 = frame.buffer.toI420() ?: return
         try {
-            val plane = i420.dataY
-            val grid = lumaGrid(i420.width, i420.height, i420.strideY, { index -> plane.get(index).toInt() })
-            detector.feed(grid, now)?.let { score -> onMotion(score) }
+            // Kept before the look, so the frame that showed the motion is in the clip.
+            if (keep) watchFrames?.keep(i420, frame.rotation, now)
+            if (look) {
+                lastSampleAt = now
+                val plane = i420.dataY
+                val grid = lumaGrid(i420.width, i420.height, i420.strideY, { index -> plane.get(index).toInt() })
+                detector.feed(grid, now)?.let { score -> onMotion(score) }
+            }
         } catch (error: Exception) {
             Log.e(TAG, "watch frame", error)
         } finally {
@@ -1027,8 +1040,8 @@ class RobotCall(
         /** How long an answer waits for a warm-up fetch already under way. See loadIce(). */
         const val ICE_WAIT_MS = 2_000L
 
-        /** The motion watch: small and slow, it only feeds a 32 x 24 grid. */
-        val WATCH_PROFILE = CaptureProfile(320, 240, 5, 0)
+        /** The motion watch: a 32 x 24 grid for motion and 10 s clips, so modest and slow. */
+        val WATCH_PROFILE = CaptureProfile(640, 480, 10, 0)
         const val WATCH_SAMPLE_MS = 500L
     }
 }

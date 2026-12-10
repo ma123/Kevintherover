@@ -17,12 +17,13 @@ private data class CameraEventRow(
     @SerialName("robot_id") val robotId: String,
     val at: String,
     val score: Double,
+    @SerialName("clip_id") val clipId: String? = null,
 )
 
 /**
  * Sends motion events to camera_events. Without internet they wait in memory (the last
  * [LIMIT]) and go up with the next event or [flush]. Lost on a restart: an event is a
- * hint to look, the phone does not keep video yet.
+ * hint to look; the video itself is in the clip (see MotionClips), kept on disk until sent.
  */
 class CameraEvents(
     private val scope: CoroutineScope,
@@ -31,10 +32,10 @@ class CameraEvents(
     private val lock = Mutex()
     private val pending = ArrayDeque<CameraEventRow>()
 
-    fun record(robotId: String, atMs: Long, score: Double) {
+    fun record(robotId: String, atMs: Long, score: Double, clipId: String? = null) {
         scope.launch {
             lock.withLock {
-                pending.addLast(CameraEventRow(robotId, Instant.ofEpochMilli(atMs).toString(), score.coerceIn(0.0, 1.0)))
+                pending.addLast(CameraEventRow(robotId, Instant.ofEpochMilli(atMs).toString(), score.coerceIn(0.0, 1.0), clipId))
                 while (pending.size > LIMIT) pending.removeFirst()
             }
             flush()

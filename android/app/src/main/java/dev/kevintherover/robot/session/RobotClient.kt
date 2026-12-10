@@ -10,6 +10,7 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.RealtimeProtocolVersion
+import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
 
 data class AppSecrets(
@@ -41,6 +42,7 @@ fun createRobotClient(context: Context, secrets: AppSecrets): SupabaseClient {
             alwaysAutoRefresh = true
         }
         install(Postgrest)
+        install(Storage)
         install(Realtime) {
             // Plain JSON frames, the same wire format supabase-js uses on the web.
             vsn = RealtimeProtocolVersion.V1

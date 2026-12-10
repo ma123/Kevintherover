@@ -35,7 +35,7 @@ export type Database = {
       };
       camera_events: {
         Row: CameraEvent & { robot_id: string; created_at: string };
-        Insert: { robot_id: string; at: string; score: number };
+        Insert: { robot_id: string; at: string; score: number; clip_id?: string | null };
         Update: never;
         Relationships: [];
       };

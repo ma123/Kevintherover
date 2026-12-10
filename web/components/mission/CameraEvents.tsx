@@ -1,36 +1,61 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { countSince, EVENT_COLUMNS, scoreLabel, type CameraEvent } from "@/lib/camera-events";
+import {
+  CLIP_BUCKET,
+  clipPath,
+  clipState,
+  countSince,
+  EVENT_COLUMNS,
+  scoreLabel,
+  type CameraEvent,
+} from "@/lib/camera-events";
 import { formatWhen } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 
 /** New events show up within this long. The phone already waits 30 s between events. */
 const POLL_MS = 15_000;
 const SHOWN = 20;
+/** A signed clip link works this long; plenty to watch 10 s, short if it leaks. */
+const CLIP_LINK_S = 600;
+
+type Playing = { id: number; at: string; url: string };
 
 /** Motion seen by one camera, newest first. Keyed by robot, so a switch starts empty. */
 export function CameraEvents({ robotId, name }: { robotId: string; name: string }) {
   const [events, setEvents] = useState<CameraEvent[] | null>(null);
+  // File names of the clips in storage for this robot.
+  const [uploaded, setUploaded] = useState<ReadonlySet<string>>(() => new Set());
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [playing, setPlaying] = useState<Playing | null>(null);
+  const [opening, setOpening] = useState<number | null>(null);
+  const [playFailed, setPlayFailed] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
     let cancelled = false;
     async function load() {
-      const { data, error } = await supabase
-        .from("camera_events")
-        .select(EVENT_COLUMNS)
-        .eq("robot_id", robotId)
-        .order("at", { ascending: false })
-        .limit(100);
+      const [{ data, error }, clips] = await Promise.all([
+        supabase
+          .from("camera_events")
+          .select(EVENT_COLUMNS)
+          .eq("robot_id", robotId)
+          .order("at", { ascending: false })
+          .limit(100),
+        supabase.storage
+          .from(CLIP_BUCKET)
+          .list(robotId, { limit: 200, sortBy: { column: "created_at", order: "desc" } }),
+      ]);
       if (cancelled) return;
       if (error) {
         console.error("camera events failed", error);
         setFailed(true);
         return;
       }
+      // Without the clip list the events still show, just without play buttons.
+      if (clips.error) console.error("camera clips failed", clips.error);
+      else setUploaded(new Set(clips.data.map((file) => file.name)));
       setFailed(false);
       setEvents(data ?? []);
       setNow(Date.now());
@@ -42,6 +67,22 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
       window.clearInterval(timer);
     };
   }, [robotId]);
+
+  async function play(event: CameraEvent) {
+    if (!event.clip_id) return;
+    setOpening(event.id);
+    setPlayFailed(false);
+    const { data, error } = await createClient()
+      .storage.from(CLIP_BUCKET)
+      .createSignedUrl(clipPath(robotId, event.clip_id), CLIP_LINK_S);
+    setOpening(null);
+    if (error || !data) {
+      console.error("camera clip link failed", error);
+      setPlayFailed(true);
+      return;
+    }
+    setPlaying({ id: event.id, at: event.at, url: data.signedUrl });
+  }
 
   const today = events ? countSince(events, now) : 0;
 
@@ -62,16 +103,65 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
           <p>Nothing has moved yet. The phone watches whenever nobody is on a call.</p>
         ) : (
           <>
+            {playing ? (
+              <figure className="mb-3 border-2 border-ink">
+                <video
+                  key={playing.url}
+                  src={playing.url}
+                  controls
+                  autoPlay
+                  muted
+                  playsInline
+                  className="block aspect-[4/3] w-full bg-ink"
+                  onError={() => setPlayFailed(true)}
+                />
+                <figcaption className="flex items-center justify-between gap-2 px-2 py-1 text-xs">
+                  <span>Motion at {formatWhen(playing.at)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPlaying(null)}
+                    className="min-h-9 border-2 border-ink bg-white/60 px-2.5 font-semibold hover:bg-sun/40"
+                  >
+                    Close
+                  </button>
+                </figcaption>
+              </figure>
+            ) : null}
+            {playFailed ? (
+              <p role="alert" className="mb-2">
+                That clip didn&apos;t open. It may have been deleted after a week.
+              </p>
+            ) : null}
             <p className="mb-2">
               <strong>{today}</strong> in the last 24 hours
             </p>
             <ol className="divide-y divide-ink/20" aria-label={`Motion seen by ${name}, newest first`}>
-              {events.slice(0, SHOWN).map((event) => (
-                <li key={event.id} className="flex items-baseline justify-between gap-3 py-1.5">
-                  <span className="tabular-nums">{formatWhen(event.at)}</span>
-                  <span className="text-xs text-ink/75">{scoreLabel(event.score)}</span>
-                </li>
-              ))}
+              {events.slice(0, SHOWN).map((event) => {
+                const clip = clipState(event, uploaded, now);
+                const when = formatWhen(event.at);
+                return (
+                  <li key={event.id} className="flex items-center justify-between gap-3 py-1.5">
+                    <span className="tabular-nums">{when}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="text-xs text-ink/75">{scoreLabel(event.score)}</span>
+                      {clip === "ready" ? (
+                        <button
+                          type="button"
+                          onClick={() => void play(event)}
+                          disabled={opening === event.id}
+                          aria-label={`Play the clip from ${when}`}
+                          aria-pressed={playing?.id === event.id}
+                          className="min-h-9 border-2 border-ink bg-white/60 px-2.5 text-xs font-semibold hover:bg-sun/40 disabled:opacity-50"
+                        >
+                          {opening === event.id ? "Opening…" : "Play"}
+                        </button>
+                      ) : clip === "coming" ? (
+                        <span className="text-xs text-ink/75">clip on its way</span>
+                      ) : null}
+                    </span>
+                  </li>
+                );
+              })}
             </ol>
           </>
         )}

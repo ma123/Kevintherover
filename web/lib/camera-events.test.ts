@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { countSince, scoreLabel, type CameraEvent } from "./camera-events.ts";
+import { clipPath, clipState, countSince, scoreLabel, type CameraEvent } from "./camera-events.ts";
 
 const now = Date.parse("2026-12-10T15:00:00Z");
 const at = (hoursAgo: number, id = hoursAgo): CameraEvent => ({
   id,
   at: new Date(now - hoursAgo * 3_600_000).toISOString(),
   score: 0.1,
+  clip_id: null,
 });
 
 describe("countSince", () => {
@@ -15,7 +16,7 @@ describe("countSince", () => {
   });
 
   it("ignores events from the future and bad dates", () => {
-    assert.equal(countSince([at(-1), { id: 9, at: "nope", score: 0.1 }], now), 0);
+    assert.equal(countSince([at(-1), { id: 9, at: "nope", score: 0.1, clip_id: null }], now), 0);
   });
 });
 
@@ -24,5 +25,30 @@ describe("scoreLabel", () => {
     assert.equal(scoreLabel(0.123), "12% of the picture");
     assert.equal(scoreLabel(0.001), "1% of the picture");
     assert.equal(scoreLabel(2), "100% of the picture");
+  });
+});
+
+describe("clips", () => {
+  const clip = "0c1d00c1-0000-4000-8000-0000000000c1";
+  const withClip = (minutesAgo: number): CameraEvent => ({
+    ...at(minutesAgo / 60),
+    clip_id: clip,
+  });
+
+  it("builds the storage path from robot and clip", () => {
+    assert.equal(clipPath("r1", clip), `r1/${clip}.mp4`);
+  });
+
+  it("plays a clip that is in storage", () => {
+    assert.equal(clipState(withClip(30), new Set([`${clip}.mp4`]), now), "ready");
+  });
+
+  it("waits a little for a clip still recording or uploading", () => {
+    assert.equal(clipState(withClip(0.5), new Set(), now), "coming");
+    assert.equal(clipState(withClip(5), new Set(), now), "none");
+  });
+
+  it("has nothing to play for an event without a clip", () => {
+    assert.equal(clipState(at(0), new Set([`${clip}.mp4`]), now), "none");
   });
 });

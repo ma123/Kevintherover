@@ -38,6 +38,7 @@ import dev.kevintherover.robot.trip.TripSample
 import dev.kevintherover.robot.trip.TripStore
 import dev.kevintherover.robot.trip.TripUploader
 import dev.kevintherover.robot.watch.CameraEvents
+import dev.kevintherover.robot.watch.MotionClips
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -132,6 +133,7 @@ class RobotRuntime(private val app: Application) {
     private val trips = TripRecorder(tripStore, onFinished = { tripUploader.kick() })
     // Camera mode: motion events for mission control.
     private val cameraEvents = CameraEvents(scope, client = { client })
+    private val motionClips = MotionClips(app.filesDir, scope, client = { client })
 
     init {
         tripUploader.start()
@@ -302,6 +304,7 @@ class RobotRuntime(private val app: Application) {
                 // Trips recorded offline go up once the session works again.
                 tripUploader.kick()
                 cameraEvents.flush()
+                motionClips.flush()
                 val row = registerDevice(supabase, DeviceKey.get(app))
                 _ui.update { it.copy(message = null) }
                 // The owner may have switched modes while the phone was away. Before the
@@ -432,6 +435,7 @@ class RobotRuntime(private val app: Application) {
             },
             onBye = { trips.bye(System.currentTimeMillis()) },
             onMotion = { score -> onMotion(score) },
+            watchFrames = motionClips,
             onStage = { stage ->
                 callStage = stage
                 val failed = listOf("no route", "failed", "lost").any { it in stage }
@@ -639,7 +643,8 @@ class RobotRuntime(private val app: Application) {
         if (!cameraMode) return
         val robotId = missionId ?: return
         Log.i(TAG, "motion ${"%.2f".format(score)}")
-        cameraEvents.record(robotId, System.currentTimeMillis(), score)
+        val clipId = motionClips.capture(robotId, SystemClock.elapsedRealtime())
+        cameraEvents.record(robotId, System.currentTimeMillis(), score, clipId)
     }
 
     private fun onRobotEvent(kind: String) {
