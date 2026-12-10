@@ -1585,3 +1585,72 @@ begin
   if public.claim_motion_alert(robot, 0) then raise exception 'an alert went out for an unpaired robot'; end if;
 end
 $$;
+
+-- camera tamper -----------------------------------------------------------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('0a7a0001-0000-4000-8000-000000000001', 'tamper-owner@example.com', false),
+  ('0a7a0002-0000-4000-8000-000000000002', null, true);
+insert into public.robots (id, device_user_id, owner_id, name, mode) values
+  ('0a7a0003-0000-4000-8000-000000000003',
+   '0a7a0002-0000-4000-8000-000000000002',
+   '0a7a0001-0000-4000-8000-000000000001',
+   'Hall cam', 'camera');
+
+do $$
+declare
+  failed boolean;
+  changed int;
+  robot constant uuid := '0a7a0003-0000-4000-8000-000000000003';
+begin
+  -- The phone writes covered and moved events; anything else is refused.
+  perform set_config('request.jwt.claim.sub', '0a7a0002-0000-4000-8000-000000000002', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  insert into public.camera_events (robot_id, at, score, kind) values (robot, now(), 1, 'covered');
+  insert into public.camera_events (robot_id, at, score, kind) values (robot, now(), 1, 'moved');
+  insert into public.camera_events (robot_id, at, score) values (robot, now(), 0.1);
+  failed := false;
+  begin
+    insert into public.camera_events (robot_id, at, score, kind) values (robot, now(), 1, 'stolen');
+  exception when check_violation then failed := true;
+  end;
+  -- Nor can it switch the owner's alerts on.
+  update public.robots set health_alerts = true where id = robot;
+  get diagnostics changed = row_count;
+  reset role;
+  if not failed then raise exception 'an unknown event kind was accepted'; end if;
+  if changed <> 0 then raise exception 'the phone switched health alerts on'; end if;
+  if (select count(*) from public.camera_events where robot_id = robot and kind = 'motion') <> 1 then
+    raise exception 'an event without a kind was not motion';
+  end if;
+
+  -- Off by default; the owner switches them on.
+  if public.claim_tamper_alert(robot, 600) then raise exception 'a tamper alert went out with alerts off'; end if;
+  perform set_config('request.jwt.claim.sub', '0a7a0001-0000-4000-8000-000000000001', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": false}', true);
+  set local role authenticated;
+  update public.robots set health_alerts = true where id = robot;
+  get diagnostics changed = row_count;
+  if not (select health_alerts from public.robots where id = robot) then
+    raise exception 'the owner could not read the health switch';
+  end if;
+  failed := false;
+  begin
+    perform public.claim_tamper_alert(robot, 0);
+  exception when insufficient_privilege then failed := true;
+  end;
+  reset role;
+  if changed <> 1 then raise exception 'the owner could not switch health alerts on'; end if;
+  if not failed then raise exception 'the owner could claim a tamper alert'; end if;
+
+  -- One per gap, independent of motion alerts; a release frees it.
+  if not public.claim_tamper_alert(robot, 600) then raise exception 'the first tamper alert was refused'; end if;
+  if public.claim_tamper_alert(robot, 600) then raise exception 'a second tamper alert went out within the gap'; end if;
+  perform public.release_tamper_alert(robot);
+  if not public.claim_tamper_alert(robot, 600) then raise exception 'a released tamper alert stayed claimed'; end if;
+  if (select motion_alert_at from public.robots where id = robot) is not null then
+    raise exception 'a tamper alert touched the motion throttle';
+  end if;
+end
+$$;

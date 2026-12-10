@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isFresh, motionEmail, readAlertSender, sendMotionEmail } from "./motion-alert.ts";
+import { isFresh, motionEmail, readAlertSender, sendMotionEmail, tamperEmail } from "./motion-alert.ts";
 
 const now = Date.parse("2026-12-10T15:00:00Z");
 
@@ -85,5 +85,22 @@ describe("sendMotionEmail", () => {
       }),
       { ok: false, status: 502 },
     );
+  });
+});
+
+describe("tamperEmail", () => {
+  it("says the camera was covered, and that it may just be dark", () => {
+    const email = tamperEmail({ cameraName: "Door cam", kind: "covered", appUrl: "https://a.b/app" });
+    assert.equal(email.subject, "Door cam was covered");
+    assert.match(email.text, /covered/);
+    assert.match(email.text, /fully dark/);
+    assert.match(email.html, /href="https:\/\/a\.b\/app"/);
+  });
+
+  it("says the camera was moved, with an odd name kept out of the markup", () => {
+    const email = tamperEmail({ cameraName: "<i>x</i>\nBcc: y", kind: "moved", appUrl: "https://a.b/app" });
+    assert.equal(email.subject.includes("\n"), false);
+    assert.match(email.subject, /was moved$/);
+    assert.equal(email.html.includes("<i>x</i>"), false);
   });
 });

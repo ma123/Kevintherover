@@ -53,6 +53,7 @@ Kevin is an old phone that grew wheels. He is going to drive 3.9 km of Slovak fi
 - In camera mode, motion detection all the time, also during a live view: each event is listed in mission control with a 10-second clip (2 s before the motion, 8 s after, up to 640×480, about 750 kB) you can play there. Clips are stored privately in your Supabase project and deleted after a week.
 
 - Optional e-mail when something moves and nobody is watching live, at most one every 10 minutes per camera, switched on in the Motion panel.
+- Tamper events: the phone notices when its lens is covered (the picture goes dark and flat) or when it is turned away from where it was set up, records a clip, and can e-mail you through a separate switch.
 
 It is not a full recorder: no continuous recording, no push notifications yet, no night vision. The guide [Old Android phone as a security camera](https://www.kevintherover.com/articles/old-android-phone-security-camera) explains the trade-offs.
 

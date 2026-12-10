@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clipPath, clipState, countSince, scoreLabel, type CameraEvent } from "./camera-events.ts";
+import { clipPath, clipState, countSince, eventLabel, isTamper, scoreLabel, type CameraEvent } from "./camera-events.ts";
 
 const now = Date.parse("2026-12-10T15:00:00Z");
 const at = (hoursAgo: number, id = hoursAgo): CameraEvent => ({
@@ -8,6 +8,7 @@ const at = (hoursAgo: number, id = hoursAgo): CameraEvent => ({
   at: new Date(now - hoursAgo * 3_600_000).toISOString(),
   score: 0.1,
   clip_id: null,
+  kind: "motion",
 });
 
 describe("countSince", () => {
@@ -16,7 +17,7 @@ describe("countSince", () => {
   });
 
   it("ignores events from the future and bad dates", () => {
-    assert.equal(countSince([at(-1), { id: 9, at: "nope", score: 0.1, clip_id: null }], now), 0);
+    assert.equal(countSince([at(-1), { id: 9, at: "nope", score: 0.1, clip_id: null, kind: "motion" }], now), 0);
   });
 });
 
@@ -50,5 +51,19 @@ describe("clips", () => {
 
   it("has nothing to play for an event without a clip", () => {
     assert.equal(clipState(at(0), new Set([`${clip}.mp4`]), now), "none");
+  });
+});
+
+describe("event kinds", () => {
+  it("names covered and moved instead of a score", () => {
+    assert.equal(eventLabel({ kind: "covered", score: 1 }), "Covered or very dark");
+    assert.equal(eventLabel({ kind: "moved", score: 1 }), "Camera moved");
+    assert.equal(eventLabel({ kind: "motion", score: 0.25 }), scoreLabel(0.25));
+  });
+
+  it("marks only covered and moved as tamper", () => {
+    assert.equal(isTamper({ kind: "covered" }), true);
+    assert.equal(isTamper({ kind: "moved" }), true);
+    assert.equal(isTamper({ kind: "motion" }), false);
   });
 });

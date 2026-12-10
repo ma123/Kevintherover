@@ -18,6 +18,8 @@ private data class CameraEventRow(
     val at: String,
     val score: Double,
     @SerialName("clip_id") val clipId: String? = null,
+    /** motion, covered, or moved. */
+    val kind: String = "motion",
 )
 
 /**
@@ -34,10 +36,10 @@ class CameraEvents(
     private val lock = Mutex()
     private val pending = ArrayDeque<CameraEventRow>()
 
-    fun record(robotId: String, atMs: Long, score: Double, clipId: String? = null) {
+    fun record(robotId: String, atMs: Long, score: Double, clipId: String? = null, kind: String = "motion") {
         scope.launch {
             lock.withLock {
-                pending.addLast(CameraEventRow(robotId, Instant.ofEpochMilli(atMs).toString(), score.coerceIn(0.0, 1.0), clipId))
+                pending.addLast(CameraEventRow(robotId, Instant.ofEpochMilli(atMs).toString(), score.coerceIn(0.0, 1.0), clipId, kind))
                 while (pending.size > LIMIT) pending.removeFirst()
             }
             flush()
