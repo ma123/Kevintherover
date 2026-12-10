@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.kevintherover.robot.KevinApp
 import dev.kevintherover.robot.R
+import dev.kevintherover.robot.boot.Comeback
 
 class RobotService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -46,7 +47,9 @@ class RobotService : Service() {
             }
         } catch (error: Exception) {
             // A restart from the background may not hold camera or microphone access.
+            // Reopening Kevin's screen gets it back (or asks for a tap).
             Log.e(TAG, "startForeground refused", error)
+            Comeback.bringBack(applicationContext, "service restart")
             stopSelf()
             return START_NOT_STICKY
         }

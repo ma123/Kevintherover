@@ -613,7 +613,7 @@ class RobotRuntime(private val app: Application) {
         else -> "No network"
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "Kevin"
         const val PREFS = "kevin-robot"
         const val STOPPED = "stopped"
