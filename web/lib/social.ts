@@ -25,4 +25,9 @@ export const socials = [
     handle: "Build guide",
     href: "https://www.instructables.com/Kevin-the-Rover-Turn-an-Old-Phone-Into-an-LTE-Cont",
   },
+  {
+    name: "GitHub",
+    handle: "Source code",
+    href: "https://github.com/ma123/Kevintherover",
+  },
 ] as const;
