@@ -274,4 +274,251 @@ export const toolGuides: Record<string, ToolGuide> = {
     ],
     faq: [{ q: "What if he does not break down?", a: "Then everyone who guessed 3.9 was right, and Kevin arrived." }],
   },
+
+  "skid-steer-turn-radius-calculator": {
+    sections: [
+      {
+        heading: "How the circle is worked out",
+        body: [
+          "A robot that steers by running its two sides at different speeds turns around a point on the line through its axles. The maths is the same for two wheels and a caster as for four:",
+          { list: ["**Forward speed** = (left speed + right speed) ÷ 2.", "**Turn rate** (radians per second) = (right speed − left speed) ÷ effective track.", "**Radius** of the centre's path = forward speed ÷ turn rate.", "**Full circle** = 360° ÷ turn rate in degrees per second."] },
+          "Equal speeds give a straight line. Equal and opposite speeds give a spin on the spot. One side stopped pivots around that side's wheels.",
+        ],
+      },
+      {
+        heading: "Why four wheels turn wider",
+        body: [
+          "Two wheels and a caster turn cleanly. Four driven wheels must drag their tyres sideways to turn, so the robot behaves as if its track were wider: about 1.4 times on a floor and 1.8 times on grass in this calculator. The real factor depends on the tyres and the wheelbase; measure a spin on your surface and adjust the top speed until the full-circle time matches. [How a skid-steer robot turns](/articles/teach-a-skid-steer-robot-to-turn) covers the cost in current.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "What is the track?", a: "The distance between the middle of the left tyre and the middle of the right tyre, measured across the robot." },
+      { q: "Why does my robot turn less than the calculator says?", a: "Skid steer on grip-y tyres often stalls the inside wheels. Raise the slip factor by choosing the grass chassis, or slow down." },
+    ],
+  },
+
+  "robot-slope-torque-calculator": {
+    sections: [
+      {
+        heading: "The forces on a hill",
+        body: [
+          "Driving up a slope, the wheels have to push against two things: the part of the weight that pulls down the slope, and rolling resistance, which grows on soft ground.",
+          { list: ["**Push** = mass × 9.81 × (sin θ + rolling resistance × cos θ).", "**Torque per motor** = push × wheel radius ÷ driven motors.", "**Share of stall** = that torque ÷ the gearmotor's stall torque.", "**Grip limit**: the wheels hold while the slope (as a fraction) plus rolling resistance stays under the surface's grip."] },
+          "Under a quarter of stall is easy, under half is fine. Above half the motor is slow, hot, and draws most of its current, which is also where small motor packs sag.",
+        ],
+      },
+      {
+        heading: "Worked example: Kevin on a grassy bank",
+        body: [
+          "0.8 kg on a 10 % dry grass slope needs about 1.7 N of push. With 65 mm wheels and four motors, each needs about 0.14 kg·cm, under a fifth of a TT motor's 0.8 kg·cm stall. On wet grass the wheels would slip from about 20 %, well before the motors give up. That is why [walking the route first](/articles/walk-the-route-before-the-robot) matters more than buying stronger motors.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Where do the surface numbers come from?", a: "They are rough figures for small rubber or plastic wheels. Real grass varies a lot with length and dew, so treat them as a starting point." },
+      { q: "kg·cm or N·m?", a: "Hobby listings use kg·cm. 1 kg·cm is about 0.098 N·m." },
+    ],
+  },
+
+  "robot-gear-ratio-calculator": {
+    sections: [
+      {
+        heading: "How a gearbox trades speed for force",
+        body: [
+          "A bare DC motor spins fast and weakly. Its speed falls in a straight line from the no-load speed to zero at stall torque. A gearbox of ratio N divides the speed by N and multiplies the torque by N, minus friction losses.",
+          { list: ["**Wheel torque needed** = mass × 9.81 × (sin θ + rolling resistance × cos θ) × wheel radius ÷ motors.", "**Motor torque** = wheel torque ÷ (ratio × efficiency).", "**Motor speed under load** = no-load speed × (1 − motor torque ÷ stall torque).", "**Robot speed** = motor speed ÷ ratio × wheel circumference."] },
+          "The calculator tries common ratios and picks the fastest one that keeps the motor under half of its stall torque on the hardest part of your route.",
+        ],
+      },
+      {
+        heading: "Reading the chart",
+        body: [
+          "Each dot is one gearbox on the motor's speed line. Dots on the left run light and near full speed; dots on the right are working hard. Anything in the red half wastes most of the battery as heat. A TT motor's usual 1:48 sits well inside the healthy zone on a floor and moves right on a slope.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Where do I find the bare motor's numbers?", a: "The motor datasheet, before the gearbox. If you only know the geared values, multiply the geared rpm by the ratio, and divide the geared stall torque by ratio × efficiency." },
+      { q: "Why not always take the highest ratio?", a: "It climbs anything at walking-pace-divided-by-ten. On 3.9 km that is hours of extra driving and battery." },
+    ],
+  },
+
+  "robot-tip-over-angle-calculator": {
+    sections: [
+      {
+        heading: "When a robot falls over",
+        body: [
+          "A robot stands as long as a plumb line from its centre of mass falls between its wheels. Tilt it, and the line moves toward the downhill wheels. It tips the moment the line passes them.",
+          { list: ["**Centre of mass height** = (body mass × body height + phone mass × phone height) ÷ total mass.", "**Sideways tip angle** = arctan(half the track ÷ height).", "**Forwards** = arctan((half the wheelbase − forward offset) ÷ height), **backwards** with + instead of −."] },
+        ],
+      },
+      {
+        heading: "Worked example: Kevin",
+        body: [
+          "450 g of body, pack, and motors at 40 mm, and a 180 g phone centred at 110 mm, put the centre of mass at 60 mm. With a 130 mm track the robot tips sideways at about 47°, and with a 110 mm wheelbase forwards or backwards at about 43°. Raise the phone to 220 mm on a mast and they drop to about 35° sideways and 31° forwards. [The printed body guide](/articles/3d-printed-body-for-a-phone-robot) has the mounting trade-offs.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "The calculator says 40°, but it fell on a 25° bank. Why?", a: "These are static angles. A bump, a hard stop, or one wheel dropping into a hole tips it much sooner. Keep a third of the angle as margin." },
+      { q: "How do I find the centre height?", a: "Balance the part on a pencil lying sideways, at a few heights, or weigh each part and estimate where its middle sits." },
+    ],
+  },
+
+  "robot-obstacle-clearance-calculator": {
+    sections: [
+      {
+        heading: "Three things that stop a robot",
+        body: [
+          { list: ["**Wheel size:** a driven wheel with good grip climbs a square step up to about 40 % of its diameter. On slippery ground it drops toward 15 %.", "**A caster:** an unpowered caster is pushed, not driven, and catches on anything taller than about a quarter of its diameter.", "**The belly:** if the body hangs lower than the step, it rests on the edge and the wheels lose their weight."] },
+          "The crest angle is the steepest ridge the robot can roll over before the middle of the body scrapes: 2 × arctan(2 × clearance ÷ wheelbase).",
+        ],
+      },
+      {
+        heading: "What this does not model",
+        body: [
+          "These are rules of thumb from small hobby robots, not a simulation. Soft edges, approach speed, and tyre tread all change the result. Find the real obstacles first: [walk the route](/articles/walk-the-route-before-the-robot) with a tape measure, and compare them with [the wheels you have](/articles/toy-car-wheels-on-a-robot).",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Can it climb higher with speed?", a: "A little, but a run-up turns a stuck robot into a flipped one. Slow and square-on is safer." },
+      { q: "What is a good clearance for a field?", a: "At least as much as the tallest clump you expect. 30–40 mm keeps a small robot out of most grass tussocks." },
+    ],
+  },
+
+  "wheel-encoder-odometry-calculator": {
+    sections: [
+      {
+        heading: "From pulses to millimetres",
+        body: [
+          { list: ["**Ticks per wheel turn** = pulses per motor turn × edges counted × gear ratio.", "**Millimetres per tick** = π × wheel diameter ÷ ticks per wheel turn.", "**Ticks per second** = ticks per metre × speed in m/s: the interrupt rate the board must keep up with.", "**Drift** = distance × (diameter error + slip)."] },
+          "Counting more edges raises the resolution for free, until the board cannot keep up. An Arduino Nano handles a few thousand interrupts a second per wheel comfortably.",
+        ],
+      },
+      {
+        heading: "Worked example: JGA25 motor on a 3.9 km drive",
+        body: [
+          "11 pulses, both edges counted, and a 1:34 gearbox give 748 ticks per turn of a 65 mm wheel, about 0.27 mm per tick. Resolution is not the problem. A 2 % error in the wheel diameter and 5 % slip on grass add up to about 270 m of uncertainty by the end of the crossing. That is why long routes use GPS and wheel counting together; [what the phone reports](/articles/what-the-phone-reports-each-second) shows the GPS side.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "What are edges?", a: "A pulse has a rising and a falling edge. Counting both doubles the ticks; reading both channels of a quadrature encoder doubles them again and also tells you the direction." },
+      { q: "How do I measure the wheel diameter well?", a: "Roll the robot ten wheel turns on the floor in a straight line, measure the distance, and divide by 10π." },
+    ],
+  },
+
+  "robot-latency-budget-calculator": {
+    sections: [
+      {
+        heading: "Where the time goes",
+        body: [
+          "The [video delay calculator](/tools/video-delay-stopping-distance) treats the delay as one number. This one breaks it into stages, so you can see which to fix:",
+          { list: ["**Picture leg:** camera frame, encoding on the phone, the network plus the player's jitter buffer, decoding and the screen.", "**You:** the time to notice and press stop.", "**Command leg:** the network back, Bluetooth from the phone to the board, and one pass of the Arduino loop and the driver."] },
+          "The blind distance is the whole loop times the speed: how far the robot moves between something happening and the wheels stopping.",
+        ],
+      },
+      {
+        heading: "What to fix first",
+        body: [
+          "On LTE the network and its buffer usually dominate, and you cannot shorten them much. You can drive slower, and let the robot stop itself when commands stop arriving, as in [wheels stop when the call drops](/articles/wheels-stop-when-the-call-drops). Network figures are typical values, not a measurement of your link.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Why is the network counted twice?", a: "The picture travels to you and the stop command travels back. Only the picture direction has a jitter buffer." },
+      { q: "How do I measure my real delay?", a: "Film a stopwatch with the robot's camera, put the remote screen next to it, and photograph both. The difference is the picture leg." },
+    ],
+  },
+
+  "linear-regulator-heat-calculator": {
+    sections: [
+      {
+        heading: "Why linear regulators get hot",
+        body: [
+          "A linear regulator, like the AMS1117 on an Arduino Nano or a 7805, makes 5 V by burning the extra voltage as heat. The current in equals the current out.",
+          { list: ["**Heat** = (input voltage − output voltage) × current.", "**Temperature** = air temperature + heat × the package's thermal resistance (°C per watt).", "**Step-down module**: input power = output power ÷ efficiency, so the pack supplies less current at a higher voltage."] },
+          "Keep the regulator under about 100 °C. Most shut down near 125 °C, which on a robot means a reset mid-drive.",
+        ],
+      },
+      {
+        heading: "Worked example: a Nano on a 2S pack",
+        body: [
+          "A full 2S Li-ion pack is 8.4 V. At 150 mA the Nano's regulator burns 3.4 V × 0.15 A ≈ 0.5 W and reaches about 70 °C in 25 °C air. Fine. On a 3S pack at 12.6 V it would burn over 1 W and pass 100 °C. A step-down module would also take about a third less current from the pack. [Powering the robot safely](/articles/separate-battery-for-the-motors) has the wiring.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Is the thermal resistance right for my board?", a: "It is a typical value. More copper on the board cools better; a closed printed body in the sun cools worse." },
+      { q: "Then why use a linear regulator at all?", a: "It is quiet, cheap, and already on the board. At low current and a small voltage drop it is perfectly fine." },
+    ],
+  },
+
+  "robot-battery-pack-builder": {
+    sections: [
+      {
+        heading: "Series, parallel, and sag",
+        body: [
+          { list: ["**Series (S)** adds voltages: 2 × 3.6 V is 7.2 V.", "**Parallel (P)** adds capacity and the current the pack can give.", "**Internal resistance** of the pack = cell resistance × S ÷ P.", "**Voltage under load** = pack voltage − current × resistance."] },
+          "A motor stall pulls several times the running current, so the voltage dips hardest exactly then. On a nearly empty pack that dip can fall under what the board or the driver accepts, and the robot resets.",
+        ],
+      },
+      {
+        heading: "Worked example: 2S 18650 with four TT motors",
+        body: [
+          "Two 18650 cells in series give 7.2 V and 2500 mAh, about 18 Wh, with about 0.1 Ω of resistance. Four TT motors stalling together pull roughly 6 A, which takes 0.6 V away. On a nearly empty pack at 6 V that leaves 5.4 V, under a Nano's comfortable minimum on VIN. Powering the board from its own supply avoids it: see [a separate battery for the motors](/articles/separate-battery-for-the-motors).",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Can I mix old and new cells?", a: "No. In series the weakest cell empties first and gets driven below its safe voltage. Use matched cells and a BMS for Li-ion." },
+      { q: "Why do alkaline AAs struggle?", a: "Their internal resistance is high, so the voltage collapses under motor current. Rechargeable NiMH cells hold up far better." },
+    ],
+  },
+
+  "3d-print-weight-and-cost-calculator": {
+    sections: [
+      {
+        heading: "How the weight is estimated",
+        body: [
+          "A printed part is solid at its walls and top and bottom skins, and a pattern inside. The calculator splits the volume into those two parts:",
+          { list: ["**Filled share** = shell share + (1 − shell share) × infill.", "**Weight** = volume × filled share × material density.", "**Filament length** = weight ÷ density ÷ the 1.75 mm cross-section (0.024 cm²).", "**Time** = weight ÷ your printer's grams per hour."] },
+        ],
+      },
+      {
+        heading: "Worked example: Kevin's body",
+        body: [
+          "120 cm³ of PLA at 20 % infill, with walls and skins taking 30 % of the volume, is 44 % plastic: about 65 g, €1.30, 22 m of filament, and five and a half hours on a 12 g/h printer. The slicer's own estimate is better once you have the file; this one is for comparing options before you design. More in [the printed body guide](/articles/3d-printed-body-for-a-phone-robot).",
+        ],
+      },
+    ],
+    faq: [
+      { q: "What shell share should I use?", a: "Thin parts like brackets are mostly shell, 50–80 %. Chunky parts with three walls are 20–35 %." },
+      { q: "Is more infill stronger?", a: "Up to a point. For most robot parts an extra wall adds more strength per gram than going from 20 % to 50 % infill." },
+    ],
+  },
+
+  "solar-panel-robot-range-calculator": {
+    sections: [
+      {
+        heading: "Sun in, kilometres out",
+        body: [
+          { list: ["**Energy a day** = panel watts × peak sun hours × system efficiency.", "**Energy per kilometre** = pack voltage × driving current ÷ speed.", "**Kilometres a day** = energy a day ÷ energy per kilometre."] },
+          "Peak sun hours are rough monthly averages for a flat panel in western Slovakia, from under one in December to over five in summer. System efficiency covers the charger, the angle, dust, and dirt; 60 % is a fair figure for a small panel lying on a robot.",
+        ],
+      },
+      {
+        heading: "Worked example: a 6 W panel in May",
+        body: [
+          "A 6 W panel in May gets about 4.7 sun hours, so roughly 17 Wh a day after losses. Kevin-sized driving costs about 5 Wh per kilometre (7.4 V × 1.06 A ÷ 1.5 km/h). That pays for a little over 3 km a day: most of the crossing, on paper, but only while parked in the sun. In December the same panel gives under 1 km. [Point-to-point planning](/articles/point-to-point-for-a-robot) has the rest of the energy budget.",
+        ],
+      },
+    ],
+    faq: [
+      { q: "Can it charge while driving?", a: "A little, but the panel tilts and shades itself, and a small charger cannot keep up with motor current. Plan to charge while parked." },
+      { q: "Does it charge the phone too?", a: "Not in this calculator. The phone runs on its own battery; a second small panel or a power bank is simpler." },
+    ],
+  },
 };

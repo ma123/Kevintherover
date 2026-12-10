@@ -1193,7 +1193,7 @@ export const robotArticles: readonly Article[] = [
           "Turn slowly through the late picture. The video shows where the robot was, not where it is. Short nudges, a pause, and another look beat one long held turn that ends at the skirting board.",
           "Turning is where delay bites hardest. The [video delay calculator](/tools/video-delay-stopping-distance) shows how far the robot moves before you see it; [driving remotely](/articles/drive-a-robot-from-a-browser) has the habits that help.",
           {
-            callout: "Episode 5, \"Learning to turn\", is this page in practice: left, right, and stop, all the way around the room, before the wall gets closer.",
+            callout: "Day 5, \"Something was waiting in the dark\", is this page in practice: hot glue for a stiffer body, then left, right, and stop, all the way to the bathroom.",
             label: "From Kevin's build"
           }
         ]

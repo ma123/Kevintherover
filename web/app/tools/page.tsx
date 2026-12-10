@@ -7,7 +7,7 @@ import { toolGroups, toolPath, tools, type ToolGroup } from "@/lib/tools";
 
 const title = "Robot calculators and tools";
 const description =
-  "Free calculators for a phone-brained robot: battery range, speed from wheel size, video delay, voltage dividers, motor drivers, data, and parts.";
+  "Free calculators for a small robot: battery range, speed, turning, slopes, gear ratios, tipping, encoders, latency, regulators, battery packs, 3D prints, and solar.";
 
 export const metadata: Metadata = {
   title,
