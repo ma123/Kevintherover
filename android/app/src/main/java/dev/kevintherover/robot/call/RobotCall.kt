@@ -33,6 +33,8 @@ import dev.kevintherover.robot.rtc.StatRecord
 import dev.kevintherover.robot.rtc.captureProfile
 import dev.kevintherover.robot.rtc.inboundAudioLevel
 import dev.kevintherover.robot.rtc.readOutboundVideo
+import dev.kevintherover.robot.watch.MotionDetector
+import dev.kevintherover.robot.watch.lumaGrid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,8 @@ import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -92,6 +96,8 @@ class RobotCall(
     private val onStage: (String) -> Unit = {},
     /** The operator hung up on purpose (a bye for this call), unlike a dropped link. */
     private val onBye: () -> Unit = {},
+    /** Camera mode saw motion with nobody watching; the share of the picture that moved. */
+    private val onMotion: (Double) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -126,6 +132,15 @@ class RobotCall(
 
     /** The last ICE servers from mission control, and when they came (elapsedRealtime). */
     private var iceCache: Pair<Long, List<PeerConnection.IceServer>>? = null
+
+    // Camera mode with nobody watching: a small picture, only for motion. A call takes the
+    // camera over; the watch comes back once the call is gone (see setWatching).
+    @Volatile private var watchWanted = false
+    private var watchCamera: Camera? = null
+    private var watchSink: VideoSink? = null
+    // Touched only on the watch camera's capture thread, after the sink is attached.
+    private val detector = MotionDetector()
+    private var lastSampleAt = 0L
     private val candidates = CandidateBuffer<IceCandidate>()
     private val early = mutableMapOf<String, MutableList<IceCandidate>>()
 
@@ -241,10 +256,71 @@ class RobotCall(
         scope.launch { mutex.withLock { releasePeer() } }
     }
 
+    /**
+     * Camera mode: keep a low-resolution camera open for motion while no call is up.
+     * Called every second by the runtime, so a watch closed for a call comes back after it.
+     */
+    fun setWatching(on: Boolean) {
+        watchWanted = on
+        scope.launch { mutex.withLock { syncWatch() } }
+    }
+
+    private fun syncWatch() {
+        val want = watchWanted && pc == null
+        if (want && watchCamera == null) startWatch() else if (!want) stopWatch()
+    }
+
+    private fun startWatch() {
+        try {
+            ensureFactory()
+        } catch (error: Exception) {
+            Log.e(TAG, "watch: no factory", error)
+            return
+        }
+        val peerFactory = factory ?: return
+        val enumerator = Camera2Enumerator(appContext)
+        val name = cameraName(enumerator, facing) ?: enumerator.deviceNames.firstOrNull() ?: return
+        val camera = openCamera(peerFactory, name, WATCH_PROFILE, "kevin-watch") ?: return
+        detector.reset()
+        lastSampleAt = 0L
+        val sink = VideoSink { frame -> sample(frame) }
+        camera.track.addSink(sink)
+        watchCamera = camera
+        watchSink = sink
+        Log.i(TAG, "watching for motion")
+    }
+
+    private fun stopWatch() {
+        val camera = watchCamera ?: return
+        watchSink?.let { camera.track.removeSink(it) }
+        watchSink = null
+        watchCamera = null
+        camera.release()
+        Log.i(TAG, "watch closed")
+    }
+
+    /** On the capture thread. Two looks a second are plenty for a person walking in. */
+    private fun sample(frame: VideoFrame) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSampleAt < WATCH_SAMPLE_MS) return
+        lastSampleAt = now
+        val i420 = frame.buffer.toI420() ?: return
+        try {
+            val plane = i420.dataY
+            val grid = lumaGrid(i420.width, i420.height, i420.strideY, { index -> plane.get(index).toInt() })
+            detector.feed(grid, now)?.let { score -> onMotion(score) }
+        } catch (error: Exception) {
+            Log.e(TAG, "watch frame", error)
+        } finally {
+            i420.release()
+        }
+    }
+
     suspend fun close() {
         generation.incrementAndGet()
         withContext(dispatcher) {
             mutex.withLock {
+                stopWatch()
                 releasePeer()
                 audioModule?.release()
                 audioModule = null
@@ -286,6 +362,8 @@ class RobotCall(
 
     private suspend fun acceptLocked(ticket: Int, sessionId: String, sdp: String) {
         releasePeer()
+        // The call needs the camera; the motion watch gives it up until the call is over.
+        stopWatch()
         if (ticket != generation.get()) return
         session = sessionId
         candidates.reset()
@@ -948,6 +1026,10 @@ class RobotCall(
 
         /** How long an answer waits for a warm-up fetch already under way. See loadIce(). */
         const val ICE_WAIT_MS = 2_000L
+
+        /** The motion watch: small and slow, it only feeds a 32 x 24 grid. */
+        val WATCH_PROFILE = CaptureProfile(320, 240, 5, 0)
+        const val WATCH_SAMPLE_MS = 500L
     }
 }
 

@@ -1353,3 +1353,65 @@ begin
   end if;
 end
 $$;
+
+-- camera events ----------------------------------------------------------------
+
+do $$
+declare
+  failed boolean;
+  seen int;
+begin
+  -- The phone of robot 0dde0003 records motion for itself.
+  perform set_config('request.jwt.claim.sub', '0dde0002-0000-4000-8000-000000000002', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  insert into public.camera_events (robot_id, at, score)
+    values ('0dde0003-0000-4000-8000-000000000003', now(), 0.12);
+
+  -- Not for someone else's robot.
+  failed := false;
+  begin
+    insert into public.camera_events (robot_id, at, score)
+      values ('c1111111-1111-4111-8111-111111111111', now(), 0.12);
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'a phone recorded motion for another robot'; end if;
+
+  -- Not with a clock far in the past, nor a score above 1.
+  failed := false;
+  begin
+    insert into public.camera_events (robot_id, at, score)
+      values ('0dde0003-0000-4000-8000-000000000003', now() - interval '30 days', 0.1);
+  exception when check_violation then failed := true;
+  end;
+  if not failed then raise exception 'an event 30 days old was accepted'; end if;
+  failed := false;
+  begin
+    insert into public.camera_events (robot_id, at, score)
+      values ('0dde0003-0000-4000-8000-000000000003', now(), 1.5);
+  exception when check_violation then failed := true;
+  end;
+  if not failed then raise exception 'a score above 1 was accepted'; end if;
+  reset role;
+
+  -- The owner sees it; a stranger does not.
+  perform set_config('request.jwt.claim.sub', '0dde0001-0000-4000-8000-000000000001', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": false}', true);
+  set local role authenticated;
+  select count(*) into seen from public.camera_events where robot_id = '0dde0003-0000-4000-8000-000000000003';
+  reset role;
+  if seen <> 1 then raise exception 'the owner saw % events, expected 1', seen; end if;
+
+  perform set_config('request.jwt.claim.sub', 'b1111111-1111-4111-8111-111111111111', true);
+  set local role authenticated;
+  select count(*) into seen from public.camera_events;
+  reset role;
+  if seen <> 0 then raise exception 'a stranger saw % camera events', seen; end if;
+
+  -- Gone with the robot.
+  delete from public.robots where id = '0dde0003-0000-4000-8000-000000000003';
+  if exists (select 1 from public.camera_events where robot_id = '0dde0003-0000-4000-8000-000000000003') then
+    raise exception 'camera events outlived their robot';
+  end if;
+end
+$$;
