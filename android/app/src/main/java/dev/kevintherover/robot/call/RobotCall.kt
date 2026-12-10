@@ -139,7 +139,7 @@ class RobotCall(
     // Camera mode with nobody watching: a small picture, only for motion. A call takes the
     // camera over; the watch comes back once the call is gone (see setWatching).
     @Volatile private var watchWanted = false
-    private var watchCamera: Camera? = null
+    @Volatile private var watchCamera: Camera? = null
     private var watchSink: VideoSink? = null
     // Touched only on the watch camera's capture thread, after the sink is attached.
     private val detector = MotionDetector()
@@ -263,6 +263,9 @@ class RobotCall(
      * Camera mode: keep a low-resolution camera open for motion while no call is up.
      * Called every second by the runtime, so a watch closed for a call comes back after it.
      */
+    /** The watch camera is open and looking for motion. */
+    val watching: Boolean get() = watchCamera != null
+
     fun setWatching(on: Boolean) {
         watchWanted = on
         scope.launch { mutex.withLock { syncWatch() } }
