@@ -9,6 +9,7 @@ import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
 import { RobotVideo } from "@/components/mission/RobotVideo";
 import { BoardPicker } from "@/components/mission/BoardPicker";
+import { CameraEvents } from "@/components/mission/CameraEvents";
 import { TelemetryPanel } from "@/components/mission/TelemetryPanel";
 import { useDriveInput } from "@/hooks/useDriveInput";
 import { useStageZoom } from "@/hooks/useStageZoom";
@@ -1199,7 +1200,9 @@ export function MissionControl({
                 onSearch={(robotId) => fleet.searchBoards(robotId)}
                 onRelease={(robotId) => fleet.releaseBoard(robotId)}
               />
-            ) : selected ? null : (
+            ) : selected ? (
+              <CameraEvents key={selected.id} robotId={selected.id} name={selected.name} />
+            ) : (
               <p className="border-2 border-dashed border-ink p-4 text-sm">
                 Pick a robot to see its battery, link, motion, and motor board.
               </p>

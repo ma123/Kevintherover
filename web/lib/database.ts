@@ -10,6 +10,7 @@ export type Robot = {
   mode: RobotMode;
 };
 
+import type { CameraEvent } from "./camera-events.ts";
 import type { RobotMode } from "./protocol.ts";
 import type { PublicPoint, TripPoint, TripRow } from "./trips.ts";
 
@@ -30,6 +31,12 @@ export type Database = {
           name?: string;
           mode?: RobotMode;
         };
+        Relationships: [];
+      };
+      camera_events: {
+        Row: CameraEvent & { robot_id: string; created_at: string };
+        Insert: { robot_id: string; at: string; score: number };
+        Update: never;
         Relationships: [];
       };
       trips: {

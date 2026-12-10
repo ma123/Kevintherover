@@ -37,6 +37,7 @@ import dev.kevintherover.robot.trip.TripRecorder
 import dev.kevintherover.robot.trip.TripSample
 import dev.kevintherover.robot.trip.TripStore
 import dev.kevintherover.robot.trip.TripUploader
+import dev.kevintherover.robot.watch.CameraEvents
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -129,6 +130,8 @@ class RobotRuntime(private val app: Application) {
     private val tripStore = TripStore(app.filesDir)
     private val tripUploader = TripUploader(app, tripStore, client = { client }, callLive = { linkLive }, currentRobot = { missionId })
     private val trips = TripRecorder(tripStore, onFinished = { tripUploader.kick() })
+    // Camera mode: motion events for mission control.
+    private val cameraEvents = CameraEvents(scope, client = { client })
 
     init {
         tripUploader.start()
@@ -298,6 +301,7 @@ class RobotRuntime(private val app: Application) {
                 ensureRobotSession(supabase)
                 // Trips recorded offline go up once the session works again.
                 tripUploader.kick()
+                cameraEvents.flush()
                 val row = registerDevice(supabase, DeviceKey.get(app))
                 _ui.update { it.copy(message = null) }
                 // The owner may have switched modes while the phone was away. Before the
@@ -427,6 +431,7 @@ class RobotRuntime(private val app: Application) {
                 showMessage(text)
             },
             onBye = { trips.bye(System.currentTimeMillis()) },
+            onMotion = { score -> onMotion(score) },
             onStage = { stage ->
                 callStage = stage
                 val failed = listOf("no route", "failed", "lost").any { it in stage }
@@ -542,6 +547,8 @@ class RobotRuntime(private val app: Application) {
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
+            // Camera mode: the phone watches for motion while nobody is on a call.
+            active?.setWatching(cameraMode)
             // A camera stands still: no trips.
             if (!cameraMode) missionId?.let { robotId -> trips.tick(robotId, tripSample(message)) }
             val now = SystemClock.elapsedRealtime()
@@ -626,6 +633,13 @@ class RobotRuntime(private val app: Application) {
             }
             else -> Unit
         }
+    }
+
+    private fun onMotion(score: Double) {
+        if (!cameraMode) return
+        val robotId = missionId ?: return
+        Log.i(TAG, "motion ${"%.2f".format(score)}")
+        cameraEvents.record(robotId, System.currentTimeMillis(), score)
     }
 
     private fun onRobotEvent(kind: String) {
