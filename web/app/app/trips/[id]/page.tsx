@@ -22,20 +22,21 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
 export default async function TripPage({ params }: { params: Promise<{ id: string }> }) {
   const id = normalizeTripId((await params).id);
   if (!id) notFound();
-  const { supabase } = await requireOperator();
-
-  const { data: robots } = await supabase.from("robots").select("id, name");
+  // Robots, the trip and its points load together. Points of a trip that is not the
+  // operator's come back empty under RLS, and the page is a 404 below anyway.
+  const {
+    loaded: [{ data: robots }, { data: trip, error }, { points, truncated, error: pointsError }],
+  } = await requireOperator((supabase) =>
+    Promise.all([
+      supabase.from("robots").select("id, name"),
+      supabase.from("trips").select(`${TRIP_COLUMNS}, robot_id`).eq("id", id).maybeSingle(),
+      tripPoints(supabase, id),
+    ]),
+  );
   const owned = new Map((robots ?? []).map((robot) => [robot.id, robot.name]));
-  const { data: trip, error } = await supabase
-    .from("trips")
-    .select(`${TRIP_COLUMNS}, robot_id`)
-    .eq("id", id)
-    .maybeSingle();
   if (error) console.error("trip load failed", error);
   // Someone else's public trip is readable, but this page is for the owner.
   if (!trip || !owned.has(trip.robot_id)) notFound();
-
-  const { points, truncated, error: pointsError } = await tripPoints(supabase, id);
 
   return (
     <div className="flex min-h-screen flex-col">

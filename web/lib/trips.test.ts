@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  trackSpeedsKmh,
   bestDistance,
   isIdleTrip,
   tripTotals,
@@ -101,5 +102,34 @@ describe("trip totals", () => {
     assert.equal(isIdleTrip({ distance_m: 4.9 }), true);
     assert.equal(isIdleTrip({ distance_m: 20 }), false);
     assert.equal(isIdleTrip({ distance_m: Number.NaN }), true);
+  });
+});
+
+describe("trackSpeedsKmh", () => {
+  const metre = 1 / 111_195;
+  const at = (second: number, northM: number, accuracy: number | null = 5) => ({
+    ts: new Date(1_000_000 + second * 1000).toISOString(),
+    lat: 48 + northM * metre,
+    lon: 17,
+    accuracy_m: accuracy,
+  });
+
+  it("measures speed from the track, skipping wander, jumps and poor fixes", () => {
+    const speeds = trackSpeedsKmh([
+      at(0, 0),
+      at(1, 1), // under 3 m: wander, no value
+      at(3, 3.3), // 3.3 m in 3 s: 1.1 m/s
+      at(4, 40), // 37 m in 1 s: a jump, skipped
+      at(5, 30, 60), // too inaccurate
+      { ts: new Date(1_006_000).toISOString(), lat: null, lon: null, accuracy_m: null },
+      at(6, 9.3), // 6 m in 3 s: 2 m/s
+    ]);
+    assert.equal(speeds[0], 0);
+    assert.equal(speeds[1], null);
+    assert.ok(Math.abs(speeds[2]! - 3.96) < 0.05);
+    assert.equal(speeds[3], null);
+    assert.equal(speeds[4], null);
+    assert.equal(speeds[5], null);
+    assert.ok(Math.abs(speeds[6]! - 7.2) < 0.05);
   });
 });

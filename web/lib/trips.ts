@@ -114,6 +114,48 @@ export function bestDistance(trips: Pick<TripRow, "distance_m">[]): number {
 }
 
 /** The route as [lat, lon] pairs, skipping seconds without a position. */
+/** Same rules as the phone's TripMath, so the chart agrees with the distance. */
+const TRACK_MAX_ACCURACY_M = 25;
+const TRACK_MIN_STEP_M = 3;
+const TRACK_MAX_JUMP_MPS = 10;
+
+function trackMeters(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const toRad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * toRad;
+  const dLon = (b.lon - a.lon) * toRad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
+}
+
+/**
+ * Speed in km/h from the GPS track, one value per counted point and null elsewhere.
+ * Many phones report no GPS speed (or 0) at walking pace, so the track is the honest
+ * source: distance between counted points over the time between them.
+ */
+export function trackSpeedsKmh(
+  points: { ts: string; lat: number | null; lon: number | null; accuracy_m: number | null }[],
+): (number | null)[] {
+  const out: (number | null)[] = points.map(() => null);
+  let anchor: { lat: number; lon: number; t: number } | null = null;
+  points.forEach((point, index) => {
+    if (point.lat === null || point.lon === null) return;
+    if (point.accuracy_m !== null && point.accuracy_m > TRACK_MAX_ACCURACY_M) return;
+    const here = { lat: point.lat, lon: point.lon, t: Date.parse(point.ts) };
+    if (!anchor) {
+      anchor = here;
+      out[index] = 0;
+      return;
+    }
+    const seconds = (here.t - anchor.t) / 1000;
+    if (seconds <= 0) return;
+    const meters = trackMeters(anchor, here);
+    if (meters / seconds > TRACK_MAX_JUMP_MPS || meters < TRACK_MIN_STEP_M) return;
+    out[index] = (meters / seconds) * 3.6;
+    anchor = here;
+  });
+  return out;
+}
+
 export function routeOf(points: { lat: number | null; lon: number | null }[]): [number, number][] {
   return points.flatMap((point) =>
     point.lat === null || point.lon === null ? [] : [[point.lat, point.lon] as [number, number]],

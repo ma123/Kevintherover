@@ -7,8 +7,9 @@ export async function proxy(request: NextRequest) {
   return updateSession(request);
 }
 
+// Only pages that read the session cookie. Articles, tools and the home page never do,
+// so they skip the refresh and are served without a round trip to Supabase. The API
+// routes take a bearer token or no auth at all.
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+  matcher: ["/app", "/app/:path*", "/auth/:path*", "/login"],
 };

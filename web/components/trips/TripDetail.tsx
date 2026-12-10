@@ -11,6 +11,7 @@ import {
   linkDropsOf,
   routeOf,
   seriesOf,
+  trackSpeedsKmh,
   volts,
   type TripPoint,
   type TripRow,
@@ -42,7 +43,8 @@ export function TripDetail({ trip, points, truncated }: { trip: TripRow; points:
     })),
   ];
   const dropTimes = drops.map((drop) => (Date.parse(drop.ts) - start) / 1000);
-  const speed = seriesOf(points, (i) => (points[i]!.speed_mps === null ? null : points[i]!.speed_mps! * 3.6));
+  const trackSpeeds = trackSpeedsKmh(points);
+  const speed = seriesOf(points, (i) => trackSpeeds[i] ?? null);
   const motor = seriesOf(points, (i) => (points[i]!.motor_mv === null ? null : points[i]!.motor_mv! / 1000));
   const lowestPhone = points.reduce<number | null>(
     (low, p) => (p.phone_battery_pct === null ? low : low === null ? p.phone_battery_pct : Math.min(low, p.phone_battery_pct)),
@@ -61,7 +63,7 @@ export function TripDetail({ trip, points, truncated }: { trip: TripRow; points:
           ) : null}
         </section>
         <div className={`grid gap-3 ${motor.length ? "xl:grid-cols-2" : ""}`}>
-          <TripChart title="GPS speed" unit="km/h" series={speed} format={(v) => v.toFixed(1)} drops={dropTimes} floorAtZero />
+          <TripChart title="Speed from GPS track" unit="km/h" series={speed} format={(v) => v.toFixed(1)} drops={dropTimes} floorAtZero />
           {motor.length ? (
             <TripChart title="Motor pack" unit="V" series={motor} format={(v) => v.toFixed(2)} drops={dropTimes} />
           ) : null}
@@ -82,7 +84,7 @@ export function TripDetail({ trip, points, truncated }: { trip: TripRow; points:
             <Stat
               label="Top speed"
               value={kmhFromMps(trip.max_speed_mps)}
-              hint="Fastest 5 s stretch of the route. Single GPS readings in the chart can spike higher."
+              hint="Fastest 5 s stretch of the route. Single points in the chart can spike higher."
             />
             <Stat label="Lowest pack" value={trip.min_motor_mv === null ? "Not measured" : volts(trip.min_motor_mv)} />
             <Stat label="Lowest phone" value={lowestPhone === null ? "–" : `${lowestPhone}%`} />

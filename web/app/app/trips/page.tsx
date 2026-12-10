@@ -19,8 +19,9 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
 });
 
 export default async function TripsPage() {
-  const { supabase } = await requireOperator();
-  const { trips, error } = await ownTrips(supabase);
+  const {
+    loaded: { trips, error },
+  } = await requireOperator((supabase) => ownTrips(supabase));
   const best = bestDistance(trips);
   const totals = tripTotals(trips);
   const idleCount = trips.filter(isIdleTrip).length;
