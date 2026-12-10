@@ -4,9 +4,37 @@ export type CameraEvent = {
   at: string;
   /** Share of the picture that moved, 0..1. */
   score: number;
+  /** The clip the phone recorded for it, once uploaded; null when none was recorded. */
+  clip_id: string | null;
 };
 
-export const EVENT_COLUMNS = "id, at, score" as const;
+export const EVENT_COLUMNS = "id, at, score, clip_id" as const;
+
+/** Private storage bucket with the clips, at <robot id>/<clip id>.mp4. */
+export const CLIP_BUCKET = "camera-clips";
+
+/** A clip takes about 10 s to record, then the upload; after this it is not coming. */
+const CLIP_WAIT_MS = 2 * 60_000;
+
+export function clipPath(robotId: string, clipId: string): string {
+  return `${robotId}/${clipId}.mp4`;
+}
+
+/**
+ * Whether an event's clip can be played: "ready" when the file is in storage, "coming"
+ * while it may still be recording or uploading, "none" when there is none to play (not
+ * recorded, lost with the phone offline, or deleted after a week).
+ */
+export function clipState(
+  event: CameraEvent,
+  uploaded: ReadonlySet<string>,
+  nowMs: number,
+): "ready" | "coming" | "none" {
+  if (!event.clip_id) return "none";
+  if (uploaded.has(`${event.clip_id}.mp4`)) return "ready";
+  const at = Date.parse(event.at);
+  return Number.isFinite(at) && nowMs - at < CLIP_WAIT_MS ? "coming" : "none";
+}
 
 /** How many of [events] happened in the [windowMs] before [nowMs]. */
 export function countSince(events: CameraEvent[], nowMs: number, windowMs = 24 * 3_600_000): number {

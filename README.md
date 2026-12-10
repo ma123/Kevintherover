@@ -8,7 +8,7 @@
 
 Kevin is an old phone that grew wheels. He is going to drive 3.9 km of Slovak fields to the next village, and the internet can watch. Underneath the story is a small, open platform that does two jobs with the same app:
 
-- **Old Android phone → security camera.** Leave the phone on a shelf, plugged in. Watch the live picture and talk through it from any browser, from anywhere. Video goes phone-to-browser over an encrypted WebRTC call. No cloud archive, no monthly fee, no app on the viewing side.
+- **Old Android phone → security camera.** Leave the phone on a shelf, plugged in. Watch the live picture and talk through it from any browser, from anywhere. Video goes phone-to-browser over an encrypted WebRTC call. When something moves, a 10-second clip goes to your own Supabase project for a week. No monthly fee, no app on the viewing side.
 - **Old Android phone → mobile robot.** Put the same phone on a cheap body with an Arduino Nano and four gearmotors. Drive it from the browser over Wi-Fi or LTE, with GPS on a map, two-way audio, and a stop that works even when the connection does not.
 
 <p align="center">
@@ -50,7 +50,9 @@ Kevin is an old phone that grew wheels. He is going to drive 3.9 km of Slovak fi
 - Works on Wi-Fi or a SIM, from any network, through a TURN relay when a network is strict. No ports to open on your router.
 - Standby after 10 minutes with nobody watching; wakes when you open it.
 
-It is a live view, not a recorder: no motion alerts, no cloud history, no night vision. The guide [Old Android phone as a security camera](https://www.kevintherover.com/articles/old-android-phone-security-camera) explains the trade-offs.
+- In camera mode, motion detection while nobody is watching: each event is listed in mission control with a 10-second clip (2 s before the motion, 8 s after, 640×480, about 750 kB) you can play there. Clips are stored privately in your Supabase project and deleted after a week.
+
+It is not a full recorder: no continuous recording, no motion alerts yet, no night vision. The guide [Old Android phone as a security camera](https://www.kevintherover.com/articles/old-android-phone-security-camera) explains the trade-offs.
 
 **As a rover**
 

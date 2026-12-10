@@ -1415,3 +1415,102 @@ begin
   end if;
 end
 $$;
+
+-- camera clips -----------------------------------------------------------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('0c1d0001-0000-4000-8000-000000000001', 'clip-owner@example.com', false),
+  ('0c1d0002-0000-4000-8000-000000000002', null, true),
+  ('0c1d0004-0000-4000-8000-000000000004', null, true);
+insert into public.robots (id, device_user_id, owner_id, name, mode) values
+  ('0c1d0003-0000-4000-8000-000000000003',
+   '0c1d0002-0000-4000-8000-000000000002',
+   '0c1d0001-0000-4000-8000-000000000001',
+   'Clip cam', 'camera'),
+  ('0c1d0005-0000-4000-8000-000000000005',
+   '0c1d0004-0000-4000-8000-000000000004',
+   null,
+   'Other cam', 'camera');
+
+do $$
+declare
+  failed boolean;
+  seen int;
+  clip constant text := '0c1d0003-0000-4000-8000-000000000003/0c1d00c1-0000-4000-8000-0000000000c1.mp4';
+begin
+  if (select public from storage.buckets where id = 'camera-clips') then
+    raise exception 'the clip bucket is public';
+  end if;
+  if public.camera_clip_robot('0c1d0003-0000-4000-8000-000000000003/x.mp4') is not null
+     or public.camera_clip_robot('../0c1d0003-0000-4000-8000-000000000003/0c1d00c1-0000-4000-8000-0000000000c1.mp4') is not null
+     or public.camera_clip_robot(clip || '.mp4') is not null then
+    raise exception 'a clip name outside <robot>/<clip>.mp4 was read as a robot';
+  end if;
+
+  -- The phone writes an event with its clip and uploads the clip.
+  perform set_config('request.jwt.claim.sub', '0c1d0002-0000-4000-8000-000000000002', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  insert into public.camera_events (robot_id, at, score, clip_id)
+    values ('0c1d0003-0000-4000-8000-000000000003', now(), 0.2, '0c1d00c1-0000-4000-8000-0000000000c1');
+  insert into storage.objects (bucket_id, name) values ('camera-clips', clip);
+
+  -- Not into another robot's folder, nor a name of its own making.
+  failed := false;
+  begin
+    insert into storage.objects (bucket_id, name)
+      values ('camera-clips', '0c1d0005-0000-4000-8000-000000000005/0c1d00c2-0000-4000-8000-0000000000c2.mp4');
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'a phone uploaded a clip for another robot'; end if;
+  failed := false;
+  begin
+    insert into storage.objects (bucket_id, name)
+      values ('camera-clips', '0c1d0003-0000-4000-8000-000000000003/notes.txt');
+  exception when insufficient_privilege then failed := true;
+  end;
+  if not failed then raise exception 'a phone uploaded a file that is not a clip'; end if;
+  reset role;
+
+  -- The owner sees the clip but cannot delete it; strangers and other phones see nothing.
+  perform set_config('request.jwt.claim.sub', '0c1d0001-0000-4000-8000-000000000001', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": false}', true);
+  set local role authenticated;
+  select count(*) into seen from storage.objects where bucket_id = 'camera-clips';
+  if seen <> 1 then raise exception 'the owner saw % clips, expected 1', seen; end if;
+  delete from storage.objects where name = clip;
+  reset role;
+  if not exists (select 1 from storage.objects where name = clip) then
+    raise exception 'the owner deleted a clip';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', '0c1d0004-0000-4000-8000-000000000004', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  select count(*) into seen from storage.objects where bucket_id = 'camera-clips';
+  if seen <> 0 then raise exception 'another phone saw % clips', seen; end if;
+  delete from storage.objects where name = clip;
+  reset role;
+  if not exists (select 1 from storage.objects where name = clip) then
+    raise exception 'another phone deleted a clip';
+  end if;
+
+  -- The phone clears its own old clips.
+  perform set_config('request.jwt.claim.sub', '0c1d0002-0000-4000-8000-000000000002', true);
+  set local role authenticated;
+  delete from storage.objects where name = clip;
+  reset role;
+  if exists (select 1 from storage.objects where name = clip) then
+    raise exception 'the phone could not delete its own clip';
+  end if;
+
+  -- One clip belongs to one event.
+  failed := false;
+  begin
+    insert into public.camera_events (robot_id, at, score, clip_id)
+      values ('0c1d0003-0000-4000-8000-000000000003', now(), 0.3, '0c1d00c1-0000-4000-8000-0000000000c1');
+  exception when unique_violation then failed := true;
+  end;
+  if not failed then raise exception 'two events shared a clip'; end if;
+end
+$$;
