@@ -203,9 +203,9 @@ describe("build configurator", () => {
 });
 
 describe("tool registry", () => {
-  it("has eleven tools with unique slugs and SEO-sized descriptions", () => {
-    assert.equal(tools.length, 11);
-    assert.equal(new Set(tools.map((tool) => tool.slug)).size, 11);
+  it("has twenty-two tools with unique slugs and SEO-sized descriptions", () => {
+    assert.equal(tools.length, 22);
+    assert.equal(new Set(tools.map((tool) => tool.slug)).size, 22);
     for (const tool of tools) {
       assert.match(tool.slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
       assert.ok(tool.description.length >= 80 && tool.description.length <= 200, tool.slug);

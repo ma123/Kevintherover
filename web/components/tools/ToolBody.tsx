@@ -14,6 +14,19 @@ import {
   VoltageDivider,
   WheelSpeed,
 } from "./Calculators";
+import {
+  BatteryPack,
+  EncoderOdometry,
+  GearRatio,
+  LatencyBudget,
+  ObstacleClearance,
+  PrintWeight,
+  RegulatorHeat,
+  SlopeClimb,
+  SolarCharge,
+  TipOver,
+  TurnRadius,
+} from "./RobotCalculators";
 
 const bodies: Record<string, ComponentType> = {
   "robot-battery-runtime-calculator": BatteryRuntime,
@@ -25,6 +38,17 @@ const bodies: Record<string, ComponentType> = {
   "is-my-old-phone-good-enough": PhoneCheck,
   "phone-robot-parts-list": PartsList,
   "build-your-own-kevin": BuildYourOwn,
+  "skid-steer-turn-radius-calculator": TurnRadius,
+  "robot-slope-torque-calculator": SlopeClimb,
+  "robot-gear-ratio-calculator": GearRatio,
+  "robot-tip-over-angle-calculator": TipOver,
+  "robot-obstacle-clearance-calculator": ObstacleClearance,
+  "wheel-encoder-odometry-calculator": EncoderOdometry,
+  "robot-latency-budget-calculator": LatencyBudget,
+  "linear-regulator-heat-calculator": RegulatorHeat,
+  "robot-battery-pack-builder": BatteryPack,
+  "3d-print-weight-and-cost-calculator": PrintWeight,
+  "solar-panel-robot-range-calculator": SolarCharge,
   "when-will-kevin-arrive": ArrivalEstimator,
   "where-will-kevin-break-down": BreakdownGuess,
 };

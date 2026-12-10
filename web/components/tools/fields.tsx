@@ -69,6 +69,70 @@ export function NumberField({
   );
 }
 
+/** A slider with its value beside it, for numbers people like to drag. */
+export function SliderField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  unit,
+  format,
+  hint,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  format?: (value: number) => string;
+  hint?: string;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="block text-sm font-semibold">
+          {label}
+        </label>
+        <output htmlFor={id} className="font-display text-sm font-semibold tabular-nums">
+          {format ? format(value) : value}
+          {unit ? ` ${unit}` : ""}
+        </output>
+      </div>
+      <input
+        id={id}
+        type="range"
+        className="mt-2 h-2 w-full cursor-pointer accent-[#2e5e3e]"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+      />
+      {hint ? (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-ink/70">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A live drawing at the top of the results. */
+export function Drawing({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <figure className="border-2 border-cream bg-cream p-2 text-ink">
+      {children}
+      <figcaption className="sr-only">{label}</figcaption>
+    </figure>
+  );
+}
+
 export function SelectField<T extends string>({
   label,
   value,

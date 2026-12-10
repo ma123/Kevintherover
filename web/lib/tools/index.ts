@@ -127,6 +127,116 @@ export const tools: readonly Tool[] = [
     related: ["mobile-robot-from-old-phone", "3d-printed-body-for-a-phone-robot", "toy-car-wheels-on-a-robot"],
   },
   {
+    slug: "skid-steer-turn-radius-calculator",
+    group: "build",
+    name: "Turn radius",
+    title: "Turn radius calculator for a differential or skid-steer robot",
+    description:
+      "Set left and right wheel power and see the circle your robot drives, how fast it spins on the spot, and why four wheels turn wider than two.",
+    intro: "Two sides at two speeds make a circle. Drag the sliders and watch the path bend.",
+    related: ["teach-a-skid-steer-robot-to-turn", "drive-a-robot-from-a-browser"],
+  },
+  {
+    slug: "robot-slope-torque-calculator",
+    group: "build",
+    name: "Can it climb?",
+    title: "Can my robot climb this slope? Motor torque and grip calculator",
+    description:
+      "Mass, slope, wheel size, and surface in; torque per motor out. See if the motors stall or the wheels spin first, on floor, grass, or mud.",
+    intro: "The hill pulls back, the grass holds on. The motors have to beat both.",
+    related: ["toy-car-wheels-on-a-robot", "hallway-first-then-the-yard", "walk-the-route-before-the-robot"],
+  },
+  {
+    slug: "robot-gear-ratio-calculator",
+    group: "build",
+    name: "Gear ratio",
+    title: "Gear ratio calculator for a small robot gearmotor",
+    description:
+      "Compare 1:20 to 1:298 gearboxes on your motor, wheel, and route. See the speed under load and the fastest ratio that keeps the motor cool.",
+    intro: "Low ratios are fast until the first hill. High ratios climb anything, slowly.",
+    related: ["cheap-phone-robot-parts", "toy-car-wheels-on-a-robot"],
+  },
+  {
+    slug: "robot-tip-over-angle-calculator",
+    group: "build",
+    name: "Tip-over angle",
+    title: "Robot tip-over calculator: centre of mass and stability angle",
+    description:
+      "Add the phone's height and weight to the body's and see at what slope the robot falls sideways, forwards, or backwards. Tilt it and watch.",
+    intro: "A phone on top is a weight on a stick. Tilt the ground until it falls.",
+    related: ["3d-printed-body-for-a-phone-robot", "mobile-robot-from-old-phone"],
+  },
+  {
+    slug: "robot-obstacle-clearance-calculator",
+    group: "build",
+    name: "Obstacles and clearance",
+    title: "Obstacle calculator: how high a step a small robot can climb",
+    description:
+      "Wheel size, ground clearance, and grip decide which kerb, threshold, or rut a robot gets over. Set a height and see it climb or get stuck.",
+    intro: "Big wheels climb, low bellies scrape, little casters stop everything.",
+    related: ["toy-car-wheels-on-a-robot", "walk-the-route-before-the-robot", "3d-printed-body-for-a-phone-robot"],
+  },
+  {
+    slug: "wheel-encoder-odometry-calculator",
+    group: "build",
+    name: "Encoder and odometry",
+    title: "Wheel encoder calculator: ticks per turn, resolution, and drift",
+    description:
+      "Encoder pulses, gear ratio, and wheel size give millimetres per tick, interrupts per second, and how far wheel counting drifts over a long drive.",
+    intro: "Counting wheel turns is precise and still wrong. This is by how much.",
+    related: ["arduino-nano-motor-board", "what-the-phone-reports-each-second"],
+  },
+  {
+    slug: "robot-latency-budget-calculator",
+    group: "build",
+    name: "Latency budget",
+    title: "Latency budget for a remote robot: camera to wheels, stage by stage",
+    description:
+      "Camera, encoding, Wi-Fi or LTE, your reaction, Bluetooth, and the Arduino loop, added up. See which stage costs most and how far the robot drives blind.",
+    intro: "Every stage between the picture and the brake, laid end to end.",
+    related: ["drive-a-robot-from-a-browser", "wheels-stop-when-the-call-drops", "point-to-point-for-a-robot"],
+  },
+  {
+    slug: "linear-regulator-heat-calculator",
+    group: "build",
+    name: "Regulator heat",
+    title: "Linear regulator vs step-down: heat calculator for an Arduino robot",
+    description:
+      "How hot the Nano's own 5 V regulator gets on a 2S or 3S pack, and how much current a step-down module would save. Watts, degrees, milliamps.",
+    intro: "A linear regulator burns the extra volts as heat. Here is how much heat.",
+    related: ["separate-battery-for-the-motors", "arduino-nano-motor-board"],
+  },
+  {
+    slug: "robot-battery-pack-builder",
+    group: "build",
+    name: "Battery pack builder",
+    title: "Battery pack builder: series, parallel, and voltage sag under stall",
+    description:
+      "Pick 18650, LiPo, or AA cells, put them in series and parallel, and see the voltage, capacity, and whether a motor stall resets the board.",
+    intro: "Series adds volts, parallel adds amps. Stalls take volts away.",
+    related: ["separate-battery-for-the-motors", "cheap-phone-robot-parts"],
+  },
+  {
+    slug: "3d-print-weight-and-cost-calculator",
+    group: "build",
+    name: "3D print weight and cost",
+    title: "3D print weight, cost, and time calculator for robot parts",
+    description:
+      "Part volume, infill, walls, and filament in; grams, euros, metres of filament, and print hours out. Because every gram on a robot costs range.",
+    intro: "Walls are solid, infill is not. Weigh the part before you print it.",
+    related: ["3d-printed-body-for-a-phone-robot", "cheap-phone-robot-parts"],
+  },
+  {
+    slug: "solar-panel-robot-range-calculator",
+    group: "build",
+    name: "Solar top-up",
+    title: "Solar panel calculator: how far a small panel lets a robot drive",
+    description:
+      "Panel watts and the month in Slovakia in, kilometres of driving per day out. Find out if a small solar panel could pay for a 3.9 km crossing.",
+    intro: "Sun hours times watts, minus honest losses, divided by what a kilometre costs.",
+    related: ["separate-battery-for-the-motors", "point-to-point-for-a-robot"],
+  },
+  {
     slug: "when-will-kevin-arrive",
     group: "mission",
     name: "When will Kevin arrive?",
