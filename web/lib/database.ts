@@ -9,6 +9,7 @@ export type Robot = {
   created_at: string;
   mode: RobotMode;
   motion_alerts: boolean;
+  health_alerts: boolean;
 };
 
 import type { CameraEvent } from "./camera-events.ts";
@@ -32,12 +33,13 @@ export type Database = {
           name?: string;
           mode?: RobotMode;
           motion_alerts?: boolean;
+          health_alerts?: boolean;
         };
         Relationships: [];
       };
       camera_events: {
         Row: CameraEvent & { robot_id: string; created_at: string };
-        Insert: { robot_id: string; at: string; score: number; clip_id?: string | null };
+        Insert: { robot_id: string; at: string; score: number; clip_id?: string | null; kind?: CameraEvent["kind"] };
         Update: never;
         Relationships: [];
       };
@@ -92,6 +94,10 @@ export type Database = {
         Args: { p_robot_id: string; p_gap_seconds: number };
         Returns: boolean;
       };
+      claim_tamper_alert: {
+        Args: { p_robot_id: string; p_gap_seconds: number };
+        Returns: boolean;
+      };
       claim_robot: {
         Args: { p_code: string };
         Returns: string;
@@ -101,6 +107,10 @@ export type Database = {
         Returns: PublicPoint[];
       };
       release_motion_alert: {
+        Args: { p_robot_id: string };
+        Returns: undefined;
+      };
+      release_tamper_alert: {
         Args: { p_robot_id: string };
         Returns: undefined;
       };

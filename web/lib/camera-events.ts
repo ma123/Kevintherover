@@ -1,14 +1,30 @@
-/** One motion event from a phone in camera mode. */
+/** motion: something moved. covered: the picture went dark and flat. moved: the phone was turned. */
+export type CameraEventKind = "motion" | "covered" | "moved";
+
+/** One event from a phone in camera mode. */
 export type CameraEvent = {
   id: number;
   at: string;
-  /** Share of the picture that moved, 0..1. */
+  /** Share of the picture that moved, 0..1. 1 for covered and moved. */
   score: number;
   /** The clip the phone recorded for it, once uploaded; null when none was recorded. */
   clip_id: string | null;
+  kind: CameraEventKind;
 };
 
-export const EVENT_COLUMNS = "id, at, score, clip_id" as const;
+export const EVENT_COLUMNS = "id, at, score, clip_id, kind" as const;
+
+/** What the event list says about an event. Tamper events say what happened instead of a score. */
+export function eventLabel(event: Pick<CameraEvent, "kind" | "score">): string {
+  if (event.kind === "covered") return "Covered or very dark";
+  if (event.kind === "moved") return "Camera moved";
+  return scoreLabel(event.score);
+}
+
+/** Covered and moved: shown so they stand out from ordinary motion. */
+export function isTamper(event: Pick<CameraEvent, "kind">): boolean {
+  return event.kind === "covered" || event.kind === "moved";
+}
 
 /** Private storage bucket with the clips, at <robot id>/<clip id>.mp4. */
 export const CLIP_BUCKET = "camera-clips";

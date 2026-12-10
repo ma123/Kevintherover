@@ -64,6 +64,30 @@ export function motionEmail(options: { cameraName: string; score: number; appUrl
   return { subject, html, text };
 }
 
+/** "Your camera was covered" / "moved": sent through the health switch, not the motion one. */
+export function tamperEmail(options: { cameraName: string; kind: "covered" | "moved"; appUrl: string }): MotionEmail {
+  const name = plainName(options.cameraName);
+  const minutes = ALERT_GAP_SECONDS / 60;
+  const what =
+    options.kind === "covered"
+      ? "went dark and flat, as if the lens were covered. It can also be a room gone fully dark"
+      : "was turned or tilted away from where it was set up";
+  const subject = options.kind === "covered" ? `${name} was covered` : `${name} was moved`;
+  const text = [
+    `The picture from ${name} ${what}.`,
+    "",
+    `See the clip from just before in mission control: ${options.appUrl}`,
+    "",
+    `You get at most one of these every ${minutes} minutes per camera. Turn them off in the Motion panel in mission control.`,
+  ].join("\n");
+  const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#141414;line-height:1.5">
+<p>The picture from <strong>${escapeHtml(name)}</strong> ${what}.</p>
+<p><a href="${escapeHtml(options.appUrl)}" style="display:inline-block;background:#141414;color:#F4EFE4;padding:10px 16px;text-decoration:none">See the clip</a></p>
+<p style="color:#555;font-size:13px">You get at most one of these every ${minutes} minutes per camera. Turn them off in the Motion panel in mission control.</p>
+</body></html>`;
+  return { subject, html, text };
+}
+
 export async function sendMotionEmail(options: {
   sender: AlertSender;
   to: string;

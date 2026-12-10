@@ -197,6 +197,7 @@ function useCameraMotion(cameraIds: string): ReadonlyMap<string, MotionSummary> 
         .from("camera_events")
         .select("robot_id, at")
         .in("robot_id", ids)
+        .eq("kind", "motion")
         .gte("at", new Date(now - 24 * 3_600_000).toISOString())
         .order("at", { ascending: false })
         .limit(1000);

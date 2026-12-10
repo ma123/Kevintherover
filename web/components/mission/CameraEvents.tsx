@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { setMotionAlerts } from "@/app/app/actions";
+import { setHealthAlerts, setMotionAlerts } from "@/app/app/actions";
 import {
   CLIP_BUCKET,
   clipPath,
   clipState,
   countSince,
   EVENT_COLUMNS,
-  scoreLabel,
+  eventLabel,
+  isTamper,
   type CameraEvent,
 } from "@/lib/camera-events";
 import { formatWhen } from "@/lib/format";
@@ -22,6 +23,14 @@ const CLIP_LINK_S = 600;
 
 type Playing = { id: number; at: string; url: string };
 
+/** The camera's e-mail switches: motion, and its health (covered, moved). */
+type Alerts = { motion: boolean; health: boolean };
+
+const ALERT_SWITCHES = [
+  { key: "motion", label: "E-mail me when something moves" },
+  { key: "health", label: "E-mail me if the camera is covered or moved" },
+] as const;
+
 /** Motion seen by one camera, newest first. Keyed by robot, so a switch starts empty. */
 export function CameraEvents({ robotId, name }: { robotId: string; name: string }) {
   const [events, setEvents] = useState<CameraEvent[] | null>(null);
@@ -32,8 +41,8 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
   const [playFailed, setPlayFailed] = useState(false);
-  // null until loaded; the switch is hidden until then.
-  const [alerts, setAlerts] = useState<boolean | null>(null);
+  // null until loaded; the switches are hidden until then.
+  const [alerts, setAlerts] = useState<Alerts | null>(null);
   const [alertsBusy, setAlertsBusy] = useState(false);
   const [alertsNote, setAlertsNote] = useState<string | null>(null);
 
@@ -66,10 +75,14 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
       setNow(Date.now());
     }
     async function loadAlerts() {
-      const { data, error } = await supabase.from("robots").select("motion_alerts").eq("id", robotId).maybeSingle();
+      const { data, error } = await supabase
+        .from("robots")
+        .select("motion_alerts, health_alerts")
+        .eq("id", robotId)
+        .maybeSingle();
       if (cancelled) return;
-      if (error) console.error("motion alerts failed", error);
-      else if (data) setAlerts(data.motion_alerts);
+      if (error) console.error("camera alerts failed", error);
+      else if (data) setAlerts({ motion: data.motion_alerts, health: data.health_alerts });
     }
     void load();
     void loadAlerts();
@@ -96,12 +109,12 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
     setPlaying({ id: event.id, at: event.at, url: data.signedUrl });
   }
 
-  async function toggleAlerts(on: boolean) {
+  async function toggleAlerts(key: keyof Alerts, on: boolean) {
     setAlertsBusy(true);
     setAlertsNote(null);
-    const result = await setMotionAlerts(robotId, on);
+    const result = key === "motion" ? await setMotionAlerts(robotId, on) : await setHealthAlerts(robotId, on);
     setAlertsBusy(false);
-    if (result?.ok) setAlerts(on);
+    if (result?.ok) setAlerts((current) => (current ? { ...current, [key]: on } : current));
     else setAlertsNote(result?.message ?? "I couldn't change the alerts. Try again.");
   }
 
@@ -118,17 +131,19 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
       <div className="p-3 text-sm">
         {alerts !== null ? (
           <div className="mb-3 border-b border-ink/20 pb-3">
-            <label className="flex min-h-9 cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={alerts}
-                disabled={alertsBusy}
-                onChange={(event) => void toggleAlerts(event.target.checked)}
-                className="size-4 accent-ink"
-              />
-              <span>E-mail me when something moves</span>
-            </label>
-            <p className="text-xs text-ink/75">At most one e-mail every 10 minutes for this camera.</p>
+            {ALERT_SWITCHES.map(({ key, label }) => (
+              <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={alerts[key]}
+                  disabled={alertsBusy}
+                  onChange={(event) => void toggleAlerts(key, event.target.checked)}
+                  className="size-4 accent-ink"
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+            <p className="text-xs text-ink/75">At most one e-mail of each every 10 minutes for this camera.</p>
             {alertsNote ? (
               <p role="alert" className="mt-1 text-xs">
                 {alertsNote}
@@ -184,7 +199,15 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
                   <li key={event.id} className="flex items-center justify-between gap-3 py-1.5">
                     <span className="tabular-nums">{when}</span>
                     <span className="flex items-center gap-2">
-                      <span className="text-xs text-ink/75">{scoreLabel(event.score)}</span>
+                      <span
+                        className={
+                          isTamper(event)
+                            ? "border-2 border-ink bg-rust px-1.5 text-xs font-semibold text-ink"
+                            : "text-xs text-ink/75"
+                        }
+                      >
+                        {eventLabel(event)}
+                      </span>
                       {clip === "ready" ? (
                         <button
                           type="button"

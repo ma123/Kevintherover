@@ -40,6 +40,7 @@ import dev.kevintherover.robot.trip.TripUploader
 import dev.kevintherover.robot.net.requestMotionAlert
 import dev.kevintherover.robot.watch.CameraEvents
 import dev.kevintherover.robot.watch.MotionClips
+import dev.kevintherover.robot.watch.TiltWatch
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -150,6 +151,8 @@ class RobotRuntime(private val app: Application) {
     private val motionClips = MotionClips(app.filesDir, scope, client = { client })
     // Wall-clock times of motion events, for the camera screen. Guarded by itself.
     private val motionTimes = ArrayDeque<Long>()
+    // Touched by the telemetry loop only.
+    private val tiltWatch = TiltWatch()
 
     init {
         tripUploader.start()
@@ -454,6 +457,7 @@ class RobotRuntime(private val app: Application) {
             onBye = { trips.bye(System.currentTimeMillis()) },
             onMotion = { score -> onMotion(score) },
             watchFrames = motionClips,
+            onCovered = { onTamper("covered") },
             onStage = { stage ->
                 callStage = stage
                 val failed = listOf("no route", "failed", "lost").any { it in stage }
@@ -530,6 +534,13 @@ class RobotRuntime(private val app: Application) {
             val boardSample = board?.snapshot
             val phone = sample?.phone
             fallen = sample?.motion?.flipped == true
+            // Camera mode: a phone tilted or turned away from where it was set up.
+            val tilt = sample?.motion
+            if (cameraMode && tilt != null) {
+                if (tiltWatch.feed(tilt.pitch, tilt.roll, SystemClock.elapsedRealtime())) onTamper("moved")
+            } else {
+                tiltWatch.reset()
+            }
             tired = phone != null && (
                 (phone.battery in 1..14 && !phone.charging) || phone.thermal == "severe" || phone.thermal == "critical"
             )
@@ -666,6 +677,18 @@ class RobotRuntime(private val app: Application) {
             }
             else -> Unit
         }
+    }
+
+    /**
+     * The camera was covered or moved. An event of its own kind, with a clip: the seconds
+     * before show who did it. Not counted as motion on the camera screen.
+     */
+    private fun onTamper(kind: String) {
+        if (!cameraMode) return
+        val robotId = missionId ?: return
+        Log.i(TAG, "camera $kind")
+        val clipId = motionClips.capture(robotId, SystemClock.elapsedRealtime())
+        cameraEvents.record(robotId, System.currentTimeMillis(), 1.0, clipId, kind)
     }
 
     private fun onMotion(score: Double) {

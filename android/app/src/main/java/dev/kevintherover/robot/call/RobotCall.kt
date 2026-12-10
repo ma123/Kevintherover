@@ -33,6 +33,7 @@ import dev.kevintherover.robot.rtc.StatRecord
 import dev.kevintherover.robot.rtc.captureProfile
 import dev.kevintherover.robot.rtc.inboundAudioLevel
 import dev.kevintherover.robot.rtc.readOutboundVideo
+import dev.kevintherover.robot.watch.CoverDetector
 import dev.kevintherover.robot.watch.MotionDetector
 import dev.kevintherover.robot.watch.WatchFrames
 import dev.kevintherover.robot.watch.lumaGrid
@@ -102,6 +103,8 @@ class RobotCall(
     private val onMotion: (Double) -> Unit = {},
     /** The watch camera's frames, kept for motion clips. */
     private val watchFrames: WatchFrames? = null,
+    /** Camera mode: the picture has gone dark and flat, as if the lens were covered. */
+    private val onCovered: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -144,6 +147,7 @@ class RobotCall(
     private var watchSink: VideoSink? = null
     // Touched only on the watch camera's capture thread, after the sink is attached.
     private val detector = MotionDetector()
+    private val cover = CoverDetector()
     // Camera mode during a call: the call's main camera feeds the same detector. Touched
     // under the mutex only.
     private var callWatchTrack: VideoTrack? = null
@@ -290,6 +294,7 @@ class RobotCall(
 
     private fun attachCallWatch(track: VideoTrack) {
         detector.reset()
+        cover.reset()
         lastSampleAt = 0L
         val sink = VideoSink { frame -> sample(frame) }
         track.addSink(sink)
@@ -320,6 +325,7 @@ class RobotCall(
         val name = cameraName(enumerator, facing) ?: enumerator.deviceNames.firstOrNull() ?: return
         val camera = openCamera(peerFactory, name, WATCH_PROFILE, "kevin-watch") ?: return
         detector.reset()
+        cover.reset()
         lastSampleAt = 0L
         val sink = VideoSink { frame -> sample(frame) }
         camera.track.addSink(sink)
@@ -369,6 +375,7 @@ class RobotCall(
                 val plane = i420.dataY
                 val grid = lumaGrid(i420.width, i420.height, i420.strideY, { index -> plane.get(index).toInt() })
                 detector.feed(grid, now)?.let { score -> onMotion(score) }
+                if (cover.feed(grid, now)) onCovered()
             }
         } catch (error: Exception) {
             Log.e(TAG, "watch frame", error)
