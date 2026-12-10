@@ -73,7 +73,8 @@ fun KevinScreen(runtime: RobotRuntime) {
         Screen.Working -> MessageScreen("One moment.", state.message)
         Screen.Pairing -> PairingScreen(state)
         Screen.Asleep -> AsleepScreen(onWake = runtime::wakeFromTap)
-        Screen.Face -> FaceScreen(state, onToggle = runtime::toggleStatus)
+        // Camera mode: a security camera's status page instead of Kevin's face.
+        Screen.Face -> if (state.cameraMode) CameraScreen(state) else FaceScreen(state, onToggle = runtime::toggleStatus)
         Screen.Standby -> StandbyScreen(onWake = runtime::resume, onOff = runtime::sleep)
     }
 }

@@ -75,6 +75,14 @@ data class UiState(
     val operator: String = "Waiting for an operator",
     val message: String? = null,
     val code: String? = null,
+    /** Camera mode: the screen shows a security camera's status instead of the face. */
+    val cameraMode: Boolean = false,
+    val camera: CameraInputs = CameraInputs(),
+    val battery: Int? = null,
+    val charging: Boolean = false,
+    /** Wall-clock time of the last motion event, for "last motion 14:32". */
+    val lastMotionAt: Long? = null,
+    val motionToday: Int = 0,
 )
 
 class RobotRuntime(private val app: Application) {
@@ -105,6 +113,11 @@ class RobotRuntime(private val app: Application) {
     // Camera mode: a security camera. No driving, no motor board, no trips, and no
     // automatic standby. Kept across restarts; the robot row is the source of truth.
     @Volatile private var cameraMode = prefs.getString(MODE, MODE_ROBOT) == MODE_CAMERA
+
+    init {
+        // The screen matches the saved mode from the first frame, not after a second.
+        _ui.update { it.copy(cameraMode = cameraMode) }
+    }
     // Last time an operator's call was live, for the automatic standby.
     @Volatile private var lastOperatorAt = 0L
     @Volatile private var linkLive = false
@@ -134,6 +147,8 @@ class RobotRuntime(private val app: Application) {
     // Camera mode: motion events for mission control.
     private val cameraEvents = CameraEvents(scope, client = { client })
     private val motionClips = MotionClips(app.filesDir, scope, client = { client })
+    // Wall-clock times of motion events, for the camera screen. Guarded by itself.
+    private val motionTimes = ArrayDeque<Long>()
 
     init {
         tripUploader.start()
@@ -224,6 +239,7 @@ class RobotRuntime(private val app: Application) {
                 val camera = mode == MODE_CAMERA
                 if (camera == cameraMode) return@withLock
                 cameraMode = camera
+                _ui.update { it.copy(cameraMode = camera) }
                 prefs.edit().putString(MODE, mode).apply()
                 Log.i(TAG, "mode $mode")
                 if (missionId == null || userStopped) return@withLock
@@ -262,6 +278,7 @@ class RobotRuntime(private val app: Application) {
         if (camera == cameraMode) return
         if (missionId == null) {
             cameraMode = camera
+            _ui.update { it.copy(cameraMode = camera) }
             prefs.edit().putString(MODE, mode).apply()
         } else {
             applyMode(mode)
@@ -564,12 +581,23 @@ class RobotRuntime(private val app: Application) {
                 lastOperatorAt = now
                 standby()
             }
+            val motionToday = synchronized(motionTimes) { motionInLastDay(motionTimes, System.currentTimeMillis()) }
             _ui.update {
                 it.copy(
                     ble = bleLabel(boardSample?.ble ?: "off"),
                     net = netLabel(sample?.net?.type ?: "NONE"),
                     operator = if (linkLive) "Operator here" else callStage ?: "Waiting for an operator",
                     expression = expression(),
+                    cameraMode = cameraMode,
+                    camera = CameraInputs(
+                        live = linkLive,
+                        watching = active?.watching == true,
+                        online = (sample?.net?.type ?: "NONE") != "NONE",
+                        calling = !linkLive && now < callingUntil,
+                    ),
+                    battery = phone?.battery ?: it.battery,
+                    charging = phone?.charging ?: it.charging,
+                    motionToday = motionToday,
                 )
             }
             delay(1_000)
@@ -643,8 +671,14 @@ class RobotRuntime(private val app: Application) {
         if (!cameraMode) return
         val robotId = missionId ?: return
         Log.i(TAG, "motion ${"%.2f".format(score)}")
+        val at = System.currentTimeMillis()
+        val today = synchronized(motionTimes) {
+            motionTimes.addLast(at)
+            motionInLastDay(motionTimes, at)
+        }
+        _ui.update { it.copy(lastMotionAt = at, motionToday = today) }
         val clipId = motionClips.capture(robotId, SystemClock.elapsedRealtime())
-        cameraEvents.record(robotId, System.currentTimeMillis(), score, clipId)
+        cameraEvents.record(robotId, at, score, clipId)
     }
 
     private fun onRobotEvent(kind: String) {
