@@ -16,7 +16,13 @@ export default async function RobotsPage() {
   if (!publicSupabaseEnv()) redirect("/login?error=config");
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
+  // The robots and the best trip load alongside the session check: one round trip, not
+  // three. They run under the caller's RLS and are only used once the check passes.
+  const [{ data, error }, robotResult, bestResult] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.from("robots").select("id, name, last_seen_at, created_at").order("created_at", { ascending: true }),
+    supabase.from("trips").select("distance_m, robot_id").order("distance_m", { ascending: false }).limit(1),
+  ]);
   if (error || !data.user) {
     if (error) console.error("app session failed", error);
     // Auth rejected the session: clear the cookies, or /login would bounce straight back.
@@ -31,25 +37,17 @@ export default async function RobotsPage() {
     redirect("/login?error=robot");
   }
 
-  const { data: robots, error: listError } = await supabase
-    .from("robots")
-    .select("id, name, last_seen_at, created_at")
-    .order("created_at", { ascending: true });
-
+  const { data: robots, error: listError } = robotResult;
   if (listError) console.error("list robots failed", listError);
 
-  // Best distance so far, over this operator's robots only (public trips of others are readable too).
-  const ids = (robots ?? []).map((robot) => robot.id);
+  // Best distance so far, over this operator's robots only. RLS already keeps other
+  // people's trips out; the robot check is a second guard.
+  const ids = new Set((robots ?? []).map((robot) => robot.id));
   let bestDistanceM: number | null = null;
-  if (ids.length > 0) {
-    const { data: best, error: bestError } = await supabase
-      .from("trips")
-      .select("distance_m")
-      .in("robot_id", ids)
-      .order("distance_m", { ascending: false })
-      .limit(1);
-    if (bestError) console.error("best trip failed", bestError);
-    bestDistanceM = best?.[0]?.distance_m ?? 0;
+  if (ids.size > 0) {
+    if (bestResult.error) console.error("best trip failed", bestResult.error);
+    const best = bestResult.data?.[0];
+    bestDistanceM = best && ids.has(best.robot_id) ? best.distance_m : 0;
   }
 
   return (
