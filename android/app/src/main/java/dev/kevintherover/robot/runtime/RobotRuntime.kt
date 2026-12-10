@@ -569,7 +569,7 @@ class RobotRuntime(private val app: Application) {
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
-            // Camera mode: the phone watches for motion while nobody is on a call.
+            // Camera mode: the phone watches for motion, through the call's camera during a call.
             active?.setWatching(cameraMode)
             // A camera stands still: no trips.
             if (!cameraMode) missionId?.let { robotId -> trips.tick(robotId, tripSample(message)) }
@@ -684,7 +684,8 @@ class RobotRuntime(private val app: Application) {
 
     /** The owner may want an e-mail about the event just written; the web decides. */
     private suspend fun requestAlert() {
-        if (!cameraMode) return
+        // Someone is watching live: they see it already. The event and clip are still kept.
+        if (!cameraMode || linkLive) return
         val token = client?.auth?.currentAccessTokenOrNull() ?: return
         val answered = withContext(Dispatchers.IO) { requestMotionAlert(secrets.webBaseUrl, token) }
         if (!answered) Log.w(TAG, "motion alert: the web did not take it")
