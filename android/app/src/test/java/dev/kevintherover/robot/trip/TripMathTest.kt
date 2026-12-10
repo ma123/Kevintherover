@@ -81,6 +81,23 @@ class TripMathTest {
     }
 
     @Test
+    fun oneQuickStepIsNotTheTopSpeed() {
+        // Parked, then one fix 3.75 m away only half a second later (7.5 m/s, under the
+        // jump limit), then 1 m/s driving.
+        val parked = TripSample(ts = 1_000_000L, lat = 48.0, lon = 17.0, gpsAccuracyM = 5.0)
+        val hop = TripSample(ts = 1_000_500L, lat = 48.0 + 3.75 * metre, lon = 17.0, gpsAccuracyM = 5.0)
+        val driving = (1..20).map { at(it, 3.75 + it * 1.0) }
+        val summary = summarize(listOf(parked, hop) + driving, startedAt = 1_000_000L, endedAt = 1_020_000L, endedByBye = true)
+        // Over 5 s the hop is diluted to about 1.6 m/s; the single segment would read 7.5.
+        assertEquals(1.63, summary.maxSpeedMps, 0.01)
+    }
+
+    @Test
+    fun aShortTripIsDividedByTheWholeWindow() {
+        assertEquals(1.0, topSpeed(listOf(Segment(meters = 5.0, seconds = 1.0))), 0.0)
+    }
+
+    @Test
     fun emptyTripHasZeros() {
         val summary = summarize(emptyList(), startedAt = 0, endedAt = 5_000, endedByBye = true)
         assertEquals(0.0, summary.distanceM, 0.0)

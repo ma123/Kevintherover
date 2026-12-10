@@ -25,6 +25,12 @@ const val MIN_STEP_M = 3.0
 /** A segment at least this fast counts as moving time. */
 const val MOVING_MPS = 0.3
 
+/**
+ * Top speed is measured over at least this long. A 3 m step between two fixes half a
+ * second apart reads as 27 km/h, which Kevin never drives.
+ */
+const val TOP_SPEED_WINDOW_S = 5.0
+
 @Serializable
 data class TripSummary(
     @SerialName("distance_m") val distanceM: Double,
@@ -104,7 +110,7 @@ fun linkDrops(samples: List<TripSample>, endedByBye: Boolean): Int {
 /**
  * Moving time is the time in segments of at least 0.3 m/s. Average speed is distance
  * over moving time, so a long stop does not drag it down. Max speed is the fastest
- * accepted segment, not a single GPS speed reading.
+ * stretch of at least [TOP_SPEED_WINDOW_S], not a single segment or GPS speed reading.
  */
 fun summarize(samples: List<TripSample>, startedAt: Long, endedAt: Long, endedByBye: Boolean): TripSummary {
     val segments = tripSegments(samples)
@@ -116,11 +122,30 @@ fun summarize(samples: List<TripSample>, startedAt: Long, endedAt: Long, endedBy
         distanceM = round1(distance),
         durationS = duration.roundToInt(),
         movingS = movingSeconds.roundToInt().coerceAtMost(duration.roundToInt()),
-        maxSpeedMps = round2(moving.maxOfOrNull { it.speed } ?: 0.0),
+        maxSpeedMps = round2(topSpeed(segments)),
         avgSpeedMps = round2(if (movingSeconds > 0) moving.sumOf { it.meters } / movingSeconds else 0.0),
         minMotorMv = samples.mapNotNull { it.motorMv }.filter { it > 0 }.minOrNull(),
         linkDrops = linkDrops(samples, endedByBye),
     )
+}
+
+/**
+ * Fastest run of consecutive segments lasting at least [TOP_SPEED_WINDOW_S]. A run that
+ * ends shorter (the end of the trip) is still divided by the full window.
+ */
+fun topSpeed(segments: List<Segment>): Double {
+    var best = 0.0
+    for (i in segments.indices) {
+        var meters = 0.0
+        var seconds = 0.0
+        for (j in i until segments.size) {
+            meters += segments[j].meters
+            seconds += segments[j].seconds
+            if (seconds >= TOP_SPEED_WINDOW_S) break
+        }
+        best = max(best, meters / max(seconds, TOP_SPEED_WINDOW_S))
+    }
+    return best
 }
 
 private fun round1(value: Double): Double = (value * 10).roundToInt() / 10.0
