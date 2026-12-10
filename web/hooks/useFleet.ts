@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DriveCommandValue } from "@/lib/drive";
 import type { Database } from "@/lib/database";
 import type { IceServer } from "@/lib/ice";
-import type { CameraFacing, PowerCommand } from "@/lib/protocol";
+import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
 import { fetchIceServers } from "@/lib/rtc/ice-client";
 import { FleetManager } from "@/lib/rtc/FleetManager";
 import { openRobotChannel } from "@/lib/rtc/signaling";
@@ -95,6 +95,9 @@ export function useFleet(robotIds: string[]) {
     },
     power(id: string, command: PowerCommand) {
       managerRef.current?.power(id, command);
+    },
+    mode(id: string, mode: RobotMode) {
+      managerRef.current?.mode(id, mode);
     },
     connectBoard(robotId: string, deviceId: string): boolean {
       return managerRef.current?.connectBoard(robotId, deviceId) ?? false;

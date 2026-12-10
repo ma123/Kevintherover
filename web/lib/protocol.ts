@@ -80,6 +80,21 @@ export type PowerCommand = { type: "wake" } | { type: "standby" } | { type: "off
 export type RobotPresence = { online: boolean; standby: boolean };
 
 /**
+ * robot: drive, motor board, trips. camera: a security camera, no driving, stays awake.
+ * Stored on the robot row; the broadcast only makes the phone switch at once instead of
+ * at its next registration poll.
+ */
+export type RobotMode = "robot" | "camera";
+export const ROBOT_MODES: readonly RobotMode[] = ["robot", "camera"];
+
+/** Broadcast event for a mode switch, operator to phone: { mode }. */
+export const MODE_EVENT = "mode";
+
+export function isRobotMode(value: unknown): value is RobotMode {
+  return value === "robot" || value === "camera";
+}
+
+/**
  * n rises with every drive and stop a window sends. The phone drops a drive that
  * arrives after a newer stop or drive (the channel is unordered). Optional: an older
  * phone ignores it, and a phone gets none from an older web app.

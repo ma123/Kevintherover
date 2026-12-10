@@ -8,6 +8,7 @@ import {
   type CameraFacing,
   type OperatorCommand,
   type PowerCommand,
+  type RobotMode,
   type QualityLevel,
   type RobotPresence,
   type SignalMessage,
@@ -189,6 +190,15 @@ export class RobotConnection {
     if (this.closed) return;
     this.trace(`power ${command.type}`);
     this.signaling.sendPower(command);
+  }
+
+  /** Robot or camera. Goes over the channel, so it reaches a robot with no call. */
+  mode(mode: RobotMode): void {
+    if (this.closed) return;
+    this.trace(`mode ${mode}`);
+    // Wheels stop before driving goes away.
+    if (mode === "camera") this.stop();
+    this.signaling.sendMode(mode);
   }
 
   /** Calls the robot even if another window is driving it; that window gets bumped. */

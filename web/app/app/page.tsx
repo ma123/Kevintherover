@@ -20,7 +20,7 @@ export default async function RobotsPage() {
   // three. They run under the caller's RLS and are only used once the check passes.
   const [{ data, error }, robotResult, bestResult] = await Promise.all([
     supabase.auth.getUser(),
-    supabase.from("robots").select("id, name, last_seen_at, created_at").order("created_at", { ascending: true }),
+    supabase.from("robots").select("id, name, last_seen_at, created_at, mode").order("created_at", { ascending: true }),
     supabase.from("trips").select("distance_m, robot_id").order("distance_m", { ascending: false }).limit(1),
   ]);
   if (error || !data.user) {
@@ -63,6 +63,7 @@ export default async function RobotsPage() {
               name: robot.name,
               lastSeenAt: robot.last_seen_at,
               createdAt: robot.created_at,
+              mode: robot.mode,
             }))
       }
     />

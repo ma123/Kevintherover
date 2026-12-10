@@ -1302,3 +1302,54 @@ begin
   if not failed then raise exception 'anon could count the guesses'; end if;
 end
 $$;
+
+-- robot mode -------------------------------------------------------------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('0dde0001-0000-4000-8000-000000000001', 'mode-owner@example.com', false),
+  ('0dde0002-0000-4000-8000-000000000002', null, true);
+insert into public.robots (id, device_user_id, owner_id, name) values
+  ('0dde0003-0000-4000-8000-000000000003',
+   '0dde0002-0000-4000-8000-000000000002',
+   '0dde0001-0000-4000-8000-000000000001',
+   'Cam');
+
+do $$
+declare
+  changed int;
+  failed boolean := false;
+begin
+  if (select mode from public.robots where id = '0dde0003-0000-4000-8000-000000000003') <> 'robot' then
+    raise exception 'a robot should start in robot mode';
+  end if;
+
+  -- The phone reads its mode but cannot change it.
+  perform set_config('request.jwt.claim.sub', '0dde0002-0000-4000-8000-000000000002', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  if (select mode from public.robots where id = '0dde0003-0000-4000-8000-000000000003') <> 'robot' then
+    raise exception 'the phone could not read its mode';
+  end if;
+  update public.robots set mode = 'camera' where id = '0dde0003-0000-4000-8000-000000000003';
+  get diagnostics changed = row_count;
+  reset role;
+  if changed <> 0 then raise exception 'the phone changed its own mode'; end if;
+
+  -- The owner switches it.
+  perform set_config('request.jwt.claim.sub', '0dde0001-0000-4000-8000-000000000001', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": false}', true);
+  set local role authenticated;
+  update public.robots set mode = 'camera' where id = '0dde0003-0000-4000-8000-000000000003';
+  get diagnostics changed = row_count;
+  begin
+    update public.robots set mode = 'drone' where id = '0dde0003-0000-4000-8000-000000000003';
+  exception when check_violation then failed := true;
+  end;
+  reset role;
+  if changed <> 1 then raise exception 'the owner could not switch the mode'; end if;
+  if not failed then raise exception 'an unknown mode was accepted'; end if;
+  if (select mode from public.robots where id = '0dde0003-0000-4000-8000-000000000003') <> 'camera' then
+    raise exception 'the mode did not switch to camera';
+  end if;
+end
+$$;

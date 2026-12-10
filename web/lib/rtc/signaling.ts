@@ -2,12 +2,14 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database";
 import {
   parseSignal,
+  MODE_EVENT,
   POWER_EVENT,
   readRobotPresence,
   robotChannelTopic,
   SIGNAL_EVENT,
   type PowerCommand,
   type PresenceTrack,
+  type RobotMode,
 } from "@/lib/protocol";
 import type { SignalingHandlers, SignalingPort } from "@/lib/rtc/port";
 
@@ -97,6 +99,9 @@ export function openRobotChannel(
     },
     sendPower(command: PowerCommand) {
       broadcast(POWER_EVENT, command);
+    },
+    sendMode(mode: RobotMode) {
+      broadcast(MODE_EVENT, { mode });
     },
     sendOnUnload(message) {
       // Seen live: a reload's bye on the socket never reached the phone, so the trip only

@@ -7,8 +7,10 @@ export type Robot = {
   pair_code_expires_at: string | null;
   last_seen_at: string;
   created_at: string;
+  mode: RobotMode;
 };
 
+import type { RobotMode } from "./protocol.ts";
 import type { PublicPoint, TripPoint, TripRow } from "./trips.ts";
 
 export type Database = {
@@ -26,6 +28,7 @@ export type Database = {
         };
         Update: {
           name?: string;
+          mode?: RobotMode;
         };
         Relationships: [];
       };
