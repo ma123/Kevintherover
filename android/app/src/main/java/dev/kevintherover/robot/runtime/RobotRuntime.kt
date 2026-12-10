@@ -9,6 +9,7 @@ import dev.kevintherover.robot.BuildConfig
 import dev.kevintherover.robot.ble.MotorBoard
 import dev.kevintherover.robot.call.RobotCall
 import dev.kevintherover.robot.call.SignalLink
+import dev.kevintherover.robot.drive.BoardPacer
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
 import dev.kevintherover.robot.net.registerDevice
@@ -342,6 +343,7 @@ class RobotRuntime(private val app: Application) {
                 if (arrived) helloUntil = SystemClock.elapsedRealtime() + HELLO_MS
                 if (!live) listening = false
                 if (live) lastOperatorAt = SystemClock.elapsedRealtime()
+                board?.setFast(live)
                 if (!live) {
                     synchronized(driveLock) { lastDriveAt = 0L }
                     board?.send(STOP_LINE)
@@ -360,6 +362,7 @@ class RobotRuntime(private val app: Application) {
                 if (!linkLive) _ui.update { it.copy(operator = stage) }
             },
         )
+        call?.prepare()
         lastOperatorAt = SystemClock.elapsedRealtime()
         safetyJob = scope.launch { safetyLoop() }
         telemetryJob = scope.launch { telemetryLoop() }
@@ -406,12 +409,14 @@ class RobotRuntime(private val app: Application) {
     }
 
     private suspend fun safetyLoop() {
+        // One pacer per loop: a new loop (a new board after standby) sends its first line at once.
+        val pacer = BoardPacer()
         while (scope.isActive) {
             val now = SystemClock.elapsedRealtime()
             val line = synchronized(driveLock) {
                 boardLine(linkLive, lastDriveAt, now, left, right)
             }
-            board?.send(line)
+            pacer.next(line, now)?.let { board?.send(it) }
             delay(50)
         }
     }

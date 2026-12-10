@@ -35,6 +35,7 @@ import dev.kevintherover.robot.rtc.inboundAudioLevel
 import dev.kevintherover.robot.rtc.readOutboundVideo
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -425,24 +426,48 @@ class RobotCall(
         }
     }
 
-    private suspend fun loadIce(): List<PeerConnection.IceServer> {
+    /**
+     * Gets the call ready before anyone calls: the WebRTC factory and the TURN login. The
+     * first answer after a wake then skips a round trip to mission control and the
+     * factory start-up. Quiet: if it fails, the answer simply fetches again.
+     */
+    fun prepare() {
+        // A close (standby right after a wake) or an answer moves the generation on; then
+        // there is nothing left to warm, and a factory made after close() would leak.
+        val ticket = generation.get()
+        scope.launch {
+            try {
+                mutex.withLock { if (ticket == generation.get()) ensureFactory() }
+            } catch (error: Exception) {
+                Log.e(TAG, "factory warm-up failed", error)
+            }
+            if (ticket == generation.get()) loadIce(quiet = true)
+        }
+    }
+
+    /** One fetch at a time, so an answer that arrives mid-[prepare] waits for that fetch. */
+    private val iceLock = Mutex()
+
+    private suspend fun loadIce(quiet: Boolean = false): List<PeerConnection.IceServer> = iceLock.withLock {
         // A page reload hangs up and calls again within seconds. The TURN login lasts a day,
         // so reuse it for a while instead of a round trip over LTE before every answer.
         val cached = iceCache
         val now = SystemClock.elapsedRealtime()
-        if (cached != null && now - cached.first < ICE_CACHE_MS) return cached.second
-        return try {
-            fetchIceServers(webBaseUrl, accessToken()).also { servers ->
+        if (cached != null && now - cached.first < ICE_CACHE_MS) return@withLock cached.second
+        try {
+            // Off the call thread: commands and telemetry keep flowing while it waits.
+            val token = accessToken()
+            withContext(Dispatchers.IO) { fetchIceServers(webBaseUrl, token) }.also { servers ->
                 // Plain STUN (no relay configured, or the server's limit) is not worth keeping.
                 if (servers.any { server -> server.urls.any { it.startsWith("turn") } }) iceCache = now to servers
             }
         } catch (error: IceException) {
             Log.e(TAG, "ice failed", error)
-            onError(error.message ?: "I couldn't fetch a path for the call.")
+            if (!quiet) onError(error.message ?: "I couldn't fetch a path for the call.")
             stunFallback()
         } catch (error: Exception) {
             Log.e(TAG, "ice failed", error)
-            onError("I couldn't fetch a path for the call. I'll try a direct path.")
+            if (!quiet) onError("I couldn't fetch a path for the call. I'll try a direct path.")
             stunFallback()
         }
     }

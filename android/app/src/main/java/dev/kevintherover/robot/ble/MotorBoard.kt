@@ -67,6 +67,9 @@ class MotorBoard(context: Context) {
     private val thread = HandlerThread("kevin-ble")
     private lateinit var handler: Handler
     private var gatt: BluetoothGatt? = null
+
+    /** Set by [setFast]; applied again on every new connection. Read on the handler thread. */
+    private var fast = false
     private var writeChar: BluetoothGattCharacteristic? = null
     private var writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
     private var inFlight = false
@@ -200,6 +203,31 @@ class MotorBoard(context: Context) {
         // so the operator could not pick it again.
         publish("scanning")
         if (adapter()?.isEnabled == true) scan(byName = true) else publish("off")
+    }
+
+    /**
+     * High BLE connection priority while an operator is live: a 7.5–15 ms connection
+     * interval instead of Android's default of about 30–50 ms, so a key press reaches the
+     * wheels sooner. Balanced again without a call, to spare both batteries.
+     */
+    fun setFast(on: Boolean) {
+        if (!started) return
+        handler.post {
+            if (fast == on) return@post
+            fast = on
+            applyPriority()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun applyPriority() {
+        val current = gatt ?: return
+        val priority = if (fast) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        try {
+            current.requestConnectionPriority(priority)
+        } catch (error: SecurityException) {
+            Log.e(TAG, "connection priority", error)
+        }
     }
 
     fun requestRssi() {
@@ -407,6 +435,7 @@ class MotorBoard(context: Context) {
                 attempt = 0
                 everConnected = true
                 publish("connected")
+                if (fast) applyPriority()
                 if (lost) {
                     lost = false
                     onEvent?.invoke("ble_ok")
