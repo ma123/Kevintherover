@@ -35,4 +35,33 @@ class BoardTest {
         assertEquals(2_000, nextBackoffMs(1))
         assertEquals(15_000, nextBackoffMs(8))
     }
+
+    @Test
+    fun pacerSendsChangesAtOnceAndRepeatsInsideTheWatchdog() {
+        val pacer = BoardPacer()
+        val drive = driveLine(50, 50)
+        assertEquals(drive, pacer.next(drive, 0))
+        assertNull(pacer.next(drive, 50))
+        assertNull(pacer.next(drive, 100))
+        assertEquals(drive, pacer.next(drive, 150))
+        // A stop goes at once, then repeats quickly for a second in case one is lost.
+        assertEquals(STOP_LINE, pacer.next(STOP_LINE, 200))
+        assertNull(pacer.next(STOP_LINE, 300))
+        assertEquals(STOP_LINE, pacer.next(STOP_LINE, 350))
+        assertEquals(STOP_LINE, pacer.next(STOP_LINE, 1_100))
+        // Settled: once a second.
+        assertNull(pacer.next(STOP_LINE, 1_250))
+        assertNull(pacer.next(STOP_LINE, 2_050))
+        assertEquals(STOP_LINE, pacer.next(STOP_LINE, 2_100))
+        // Driving again is not held back by the slow stop repeat.
+        assertEquals(drive, pacer.next(drive, 2_150))
+    }
+
+    @Test
+    fun pacerResendsAfterReset() {
+        val pacer = BoardPacer()
+        assertEquals(STOP_LINE, pacer.next(STOP_LINE, 0))
+        pacer.reset()
+        assertEquals(STOP_LINE, pacer.next(STOP_LINE, 50))
+    }
 }
