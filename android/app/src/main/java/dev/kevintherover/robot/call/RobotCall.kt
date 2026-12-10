@@ -445,31 +445,48 @@ class RobotCall(
         }
     }
 
-    /** One fetch at a time, so an answer that arrives mid-[prepare] waits for that fetch. */
+    /**
+     * One fetch at a time, so an answer that arrives mid-[prepare] can reuse that fetch.
+     * An answer waits for it at most [ICE_WAIT_MS]: a warm-up stuck on a slow network
+     * (the HTTP timeout is 15 s) must not hold the call up past the web's answer timeout.
+     */
     private val iceLock = Mutex()
 
-    private suspend fun loadIce(quiet: Boolean = false): List<PeerConnection.IceServer> = iceLock.withLock {
-        // A page reload hangs up and calls again within seconds. The TURN login lasts a day,
-        // so reuse it for a while instead of a round trip over LTE before every answer.
-        val cached = iceCache
-        val now = SystemClock.elapsedRealtime()
-        if (cached != null && now - cached.first < ICE_CACHE_MS) return@withLock cached.second
+    private suspend fun loadIce(quiet: Boolean = false): List<PeerConnection.IceServer> {
+        cachedIce()?.let { return it }
+        val locked = if (quiet) {
+            iceLock.lock()
+            true
+        } else {
+            withTimeoutOrNull(ICE_WAIT_MS) { iceLock.lock() } != null
+        }
         try {
+            cachedIce()?.let { return it }
             // Off the call thread: commands and telemetry keep flowing while it waits.
             val token = accessToken()
-            withContext(Dispatchers.IO) { fetchIceServers(webBaseUrl, token) }.also { servers ->
+            val now = SystemClock.elapsedRealtime()
+            return withContext(Dispatchers.IO) { fetchIceServers(webBaseUrl, token) }.also { servers ->
                 // Plain STUN (no relay configured, or the server's limit) is not worth keeping.
                 if (servers.any { server -> server.urls.any { it.startsWith("turn") } }) iceCache = now to servers
             }
         } catch (error: IceException) {
             Log.e(TAG, "ice failed", error)
             if (!quiet) onError(error.message ?: "I couldn't fetch a path for the call.")
-            stunFallback()
+            return stunFallback()
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             Log.e(TAG, "ice failed", error)
             if (!quiet) onError("I couldn't fetch a path for the call. I'll try a direct path.")
-            stunFallback()
+            return stunFallback()
+        } finally {
+            if (locked) iceLock.unlock()
         }
+    }
+
+    /** A page reload hangs up and calls again within seconds; the TURN login lasts a day. */
+    private fun cachedIce(): List<PeerConnection.IceServer>? {
+        val cached = iceCache ?: return null
+        return if (SystemClock.elapsedRealtime() - cached.first < ICE_CACHE_MS) cached.second else null
     }
 
     private fun ensureFactory() {
@@ -928,6 +945,9 @@ class RobotCall(
 
         /** Same as the web's cache; the TURN credentials themselves last 24 hours. */
         const val ICE_CACHE_MS = 10 * 60_000L
+
+        /** How long an answer waits for a warm-up fetch already under way. See loadIce(). */
+        const val ICE_WAIT_MS = 2_000L
     }
 }
 
