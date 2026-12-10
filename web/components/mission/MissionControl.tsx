@@ -10,6 +10,7 @@ import { Joystick } from "@/components/mission/Joystick";
 import { RobotVideo } from "@/components/mission/RobotVideo";
 import { BoardPicker } from "@/components/mission/BoardPicker";
 import { CameraEvents } from "@/components/mission/CameraEvents";
+import { FleetOverview } from "@/components/mission/FleetOverview";
 import { TelemetryPanel } from "@/components/mission/TelemetryPanel";
 import { useDriveInput } from "@/hooks/useDriveInput";
 import { useStageZoom } from "@/hooks/useStageZoom";
@@ -131,6 +132,8 @@ export function MissionControl({
   const [showTools, setShowTools] = useState(false);
   /** The stage fills the whole screen: for phones in landscape, and for anyone who wants it. */
   const [immersive, setImmersive] = useState(false);
+  // Stage: one device big, with its controls. Overview: every camera and robot at once.
+  const [view, setView] = useState<"stage" | "overview">("stage");
 
   const selected = robots.find((robot) => robot.id === selectedId) ?? null;
   const modeOf = (robot: ListedRobot): RobotMode => modes[robot.id] ?? robot.mode;
@@ -188,6 +191,24 @@ export function MissionControl({
       return { ...current, [selectedId]: next };
     });
   }, [selectedId, selectedSnap?.telemetry]);
+
+  /** Overview: nothing is on stage, so nothing drives and nobody hears the operator. */
+  function showOverview() {
+    if (view === "overview") return;
+    if (talking) void holdTalk(false);
+    fleet.stopSelected();
+    setWheels({ l: 0, r: 0 });
+    setHear(false);
+    fleet.setHear(false);
+    // Every device sends its small picture; the one that was on stage drops to it too.
+    fleet.select(null);
+    setView("overview");
+  }
+
+  function showStage(id: string | null = selectedId) {
+    setView("stage");
+    if (id) choose(id);
+  }
 
   function choose(id: string) {
     if (talking) void holdTalk(false);
@@ -374,8 +395,8 @@ export function MissionControl({
     stick,
     target: selectedId,
     onDrive(value) {
-      // A camera does not drive; the phone ignores it too.
-      if (cameraMode) return;
+      // A camera does not drive; the phone ignores it too. Nothing drives from the overview.
+      if (cameraMode || view === "overview") return;
       fleet.drive(value);
       setWheels((current) => (current.l === value.l && current.r === value.r ? current : value));
     },
@@ -595,6 +616,23 @@ export function MissionControl({
             <h1 className="font-display text-2xl font-semibold tracking-tight">Mission control</h1>
             {email ? <p className="text-xs text-ink/75 lg:hidden">{email}</p> : null}
           </div>
+          {robots.length > 0 ? (
+            <div role="group" aria-label="View" className="flex shrink-0 border-2 border-ink">
+              {(["stage", "overview"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={view === option}
+                  onClick={() => (option === "overview" ? showOverview() : showStage())}
+                  className={`min-h-11 px-3 font-display text-sm font-semibold ${
+                    option === "overview" ? "border-l-2 border-ink" : ""
+                  } ${view === option ? "bg-ink text-cream" : "bg-white/60 hover:bg-sun/40"}`}
+                >
+                  {option === "stage" ? "Stage" : `Overview · ${robots.length}`}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <section aria-label="Fleet" className="order-last flex w-full min-w-0 gap-2 overflow-x-auto pb-1 md:order-none md:w-auto md:flex-1">
             {robots.length === 0 && !adding ? (
               <p className="border-2 border-dashed border-ink px-4 py-2.5 text-sm">
@@ -605,12 +643,12 @@ export function MissionControl({
             const snap = snapshots.get(robot.id);
             const link = snap?.link ?? "offline";
             const phone = snap?.telemetry?.phone;
-            const pressed = robot.id === selectedId;
+            const pressed = robot.id === selectedId && view === "stage";
             return (
               <button
                 key={robot.id}
                 type="button"
-                onClick={() => choose(robot.id)}
+                onClick={() => showStage(robot.id)}
                 aria-pressed={pressed}
                 className={`flex w-52 shrink-0 items-center gap-2.5 border-2 border-ink p-2 text-left ${
                   pressed ? "bg-ink text-cream shadow-[4px_4px_0_var(--color-sun)]" : "bg-white/60 hover:bg-sun/40"
@@ -735,6 +773,18 @@ export function MissionControl({
 
         {alerts}
 
+        {view === "overview" ? (
+          <FleetOverview
+            robots={robots.map((robot) => ({
+              id: robot.id,
+              name: robot.name,
+              mode: modeOf(robot),
+              lastSeenAt: robot.lastSeenAt,
+            }))}
+            snapshots={snapshots}
+            onOpen={(id) => showStage(id)}
+          />
+        ) : (
         <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
           <div className="min-w-0 space-y-3">
             <section
@@ -1209,6 +1259,7 @@ export function MissionControl({
             )}
           </aside>
         </div>
+        )}
       </main>
     </div>
   );
