@@ -90,6 +90,21 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { km: number; count: number }[];
       };
+      camera_heartbeat: {
+        Args: { p_battery: number | null; p_charging: boolean | null };
+        Returns: undefined;
+      };
+      claim_health_alerts: {
+        Args: { p_offline_seconds: number; p_unplugged_seconds: number };
+        Returns: {
+          robot_id: string;
+          kind: string;
+          name: string;
+          owner_id: string;
+          battery: number | null;
+          heartbeat_at: string;
+        }[];
+      };
       claim_motion_alert: {
         Args: { p_robot_id: string; p_gap_seconds: number };
         Returns: boolean;
@@ -105,6 +120,10 @@ export type Database = {
       public_trip_route: {
         Args: { p_trip_id: string };
         Returns: PublicPoint[];
+      };
+      release_health_alert: {
+        Args: { p_robot_id: string; p_kind: string };
+        Returns: undefined;
       };
       release_motion_alert: {
         Args: { p_robot_id: string };

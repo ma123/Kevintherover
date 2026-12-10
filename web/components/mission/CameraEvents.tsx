@@ -28,7 +28,7 @@ type Alerts = { motion: boolean; health: boolean };
 
 const ALERT_SWITCHES = [
   { key: "motion", label: "E-mail me when something moves" },
-  { key: "health", label: "E-mail me if the camera is covered or moved" },
+  { key: "health", label: "E-mail me if the camera goes offline, is unplugged, covered, or moved" },
 ] as const;
 
 /** Motion seen by one camera, newest first. Keyed by robot, so a switch starts empty. */

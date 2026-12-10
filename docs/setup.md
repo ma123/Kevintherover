@@ -158,6 +158,7 @@ If the dashboard shows a publishable key (`sb_publishable_...`) instead of the l
 | `BREVO_LIST_ID` | no | Contacts → Lists. The number in the list URL. |
 | `BREVO_DOI_TEMPLATE_ID` | no | Marketing → Templates. The number of the double opt-in template. |
 | `BREVO_SENDER_EMAIL` | no | Senders, domains and dedicated IPs → Senders. A verified sender address. Needed for motion alerts from cameras, which go out through the same `BREVO_API_KEY`. Without it the Motion panel's alert switch saves, but no e-mail is sent. |
+| `CAMERA_HEALTH_SECRET` | no | Any random 24+ characters (`openssl rand -hex 24`). The scheduled job in Supabase sends it to `/api/camera-health`; see `supabase/setup/camera_health_cron.sql`, which you run once in the SQL editor with the same value. Without it no offline or unplugged e-mails go out. |
 | `DISCORD_WEBHOOK_URL` | no | Discord → Server settings → Integrations → Webhooks → Copy URL. Gets an alert for every magic-link and Google sign-in attempt, success, and failure, and for every newsletter signup. |
 
 The anon key is public by design. Row-level security is what limits it. The service role key can read and write past those policies, including the waitlist. If it leaks, rotate it in the dashboard. The Brevo key can add people to the newsletter. It stays on the server. If it leaks, delete it in Brevo and make a new one.
