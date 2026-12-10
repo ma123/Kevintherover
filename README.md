@@ -54,6 +54,7 @@ Kevin is an old phone that grew wheels. He is going to drive 3.9 km of Slovak fi
 
 - Optional e-mail when something moves and nobody is watching live, at most one every 10 minutes per camera, switched on in the Motion panel.
 - Tamper events: the phone notices when its lens is covered (the picture goes dark and flat) or when it is turned away from where it was set up, records a clip, and can e-mail you through a separate switch.
+- Health e-mails: a camera that goes quiet for 5 minutes, comes back, or runs off the charger for 2 minutes is reported to its owner (a heartbeat every minute, checked every 2 minutes by a scheduled job in Supabase).
 
 It is not a full recorder: no continuous recording, no push notifications yet, no night vision. The guide [Old Android phone as a security camera](https://www.kevintherover.com/articles/old-android-phone-security-camera) explains the trade-offs.
 

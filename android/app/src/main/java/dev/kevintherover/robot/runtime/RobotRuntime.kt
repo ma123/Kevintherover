@@ -13,7 +13,9 @@ import dev.kevintherover.robot.drive.BoardPacer
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
 import dev.kevintherover.robot.net.fetchRobotMode
+import dev.kevintherover.robot.net.batteryNow
 import dev.kevintherover.robot.net.registerDevice
+import dev.kevintherover.robot.net.sendHeartbeat
 import dev.kevintherover.robot.protocol.BoardCommand
 import dev.kevintherover.robot.protocol.BoardReleaseCommand
 import dev.kevintherover.robot.protocol.BoardSearchCommand
@@ -101,6 +103,7 @@ class RobotRuntime(private val app: Application) {
     private var registerJob: Job? = null
     private var safetyJob: Job? = null
     private var telemetryJob: Job? = null
+    private var heartbeatJob: Job? = null
     private var talkJob: Job? = null
     private var messageJob: Job? = null
     private var signal: SignalLink? = null
@@ -167,8 +170,32 @@ class RobotRuntime(private val app: Application) {
             _ui.update { it.copy(screen = Screen.Setup, message = null) }
             return
         }
+        if (heartbeatJob?.isActive != true) heartbeatJob = scope.launch { heartbeatLoop() }
         if (registerJob?.isActive == true) return
         registerJob = scope.launch { registerLoop() }
+    }
+
+    /**
+     * Camera mode: tell the server once a minute that this camera is alive, with its
+     * battery and charger. Runs apart from the mission, so standby still counts as alive;
+     * only a phone that is off, asleep without network, or crashed goes quiet. Ends when
+     * the phone is turned off from mission control.
+     */
+    private suspend fun heartbeatLoop() {
+        while (scope.isActive && !userStopped) {
+            val supabase = client
+            if (cameraMode && supabase != null && supabase.auth.currentSessionOrNull() != null) {
+                val battery = batteryNow(app)
+                try {
+                    sendHeartbeat(supabase, battery?.first, battery?.second)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w(TAG, "heartbeat failed", error)
+                }
+            }
+            delay(HEARTBEAT_MS)
+        }
     }
 
     fun wakeFromTap() {
@@ -779,6 +806,8 @@ class RobotRuntime(private val app: Application) {
 
     internal companion object {
         const val TAG = "Kevin"
+        /** A camera says it is alive this often; the server calls it offline after 5 minutes. */
+        const val HEARTBEAT_MS = 60_000L
         const val PREFS = "kevin-robot"
         const val STOPPED = "stopped"
         const val STANDBY = "standby"

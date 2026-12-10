@@ -1654,3 +1654,112 @@ begin
   end if;
 end
 $$;
+
+-- camera heartbeat and health alerts ---------------------------------------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('0b0b0001-0000-4000-8000-000000000001', 'health-owner@example.com', false),
+  ('0b0b0002-0000-4000-8000-000000000002', null, true),
+  ('0b0b0004-0000-4000-8000-000000000004', null, true);
+insert into public.robots (id, device_user_id, owner_id, name, mode, health_alerts) values
+  ('0b0b0003-0000-4000-8000-000000000003',
+   '0b0b0002-0000-4000-8000-000000000002',
+   '0b0b0001-0000-4000-8000-000000000001',
+   'Garden cam', 'camera', true),
+  ('0b0b0005-0000-4000-8000-000000000005',
+   '0b0b0004-0000-4000-8000-000000000004',
+   '0b0b0001-0000-4000-8000-000000000001',
+   'Quiet cam', 'camera', false);
+
+do $$
+declare
+  failed boolean;
+  rows int;
+  kinds text;
+  robot constant uuid := '0b0b0003-0000-4000-8000-000000000003';
+  quiet_robot constant uuid := '0b0b0005-0000-4000-8000-000000000005';
+begin
+  -- The phone beats for its own robot; a nonsense battery is stored as unknown.
+  perform set_config('request.jwt.claim.sub', '0b0b0002-0000-4000-8000-000000000002', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  perform public.camera_heartbeat(140, true);
+  failed := false;
+  begin
+    perform public.claim_health_alerts(300, 120);
+  exception when insufficient_privilege then failed := true;
+  end;
+  reset role;
+  if not failed then raise exception 'a phone could claim health alerts'; end if;
+  if (select heartbeat_at is null or battery is not null or charging is not true
+      from public.robots where id = robot) then
+    raise exception 'the heartbeat was not stored as expected';
+  end if;
+
+  -- Alive and charging: nothing to say.
+  if exists (select 1 from public.claim_health_alerts(300, 120)) then
+    raise exception 'a healthy camera produced an alert';
+  end if;
+
+  -- Off the charger: remembered from the first beat, reported after two minutes, once.
+  set local role authenticated;
+  perform public.camera_heartbeat(80, false);
+  reset role;
+  if exists (select 1 from public.claim_health_alerts(300, 120)) then
+    raise exception 'unplugged was reported at once';
+  end if;
+  update public.robots set unplugged_since = now() - interval '3 minutes' where id = robot;
+  select string_agg(kind, ',') into kinds from public.claim_health_alerts(300, 120);
+  if kinds is distinct from 'unplugged' then raise exception 'expected unplugged, got %', kinds; end if;
+  if exists (select 1 from public.claim_health_alerts(300, 120)) then
+    raise exception 'unplugged was reported twice';
+  end if;
+
+  -- A failed e-mail is tried again.
+  perform public.release_health_alert(robot, 'unplugged');
+  select count(*) into rows from public.claim_health_alerts(300, 120);
+  if rows <> 1 then raise exception 'a released unplugged alert was not tried again'; end if;
+
+  -- Back on the charger: the mark clears without an e-mail.
+  set local role authenticated;
+  perform public.camera_heartbeat(81, true);
+  reset role;
+  if exists (select 1 from public.claim_health_alerts(300, 120)) then
+    raise exception 'charging again sent an e-mail';
+  end if;
+  if (select power_alert_at from public.robots where id = robot) is not null then
+    raise exception 'charging again did not clear the unplugged mark';
+  end if;
+
+  -- Gone quiet: offline once, then back online once.
+  update public.robots set heartbeat_at = now() - interval '6 minutes' where id in (robot, quiet_robot);
+  select string_agg(kind, ',') into kinds from public.claim_health_alerts(300, 120);
+  if kinds is distinct from 'offline' then raise exception 'expected offline (only where alerts are on), got %', kinds; end if;
+  if exists (select 1 from public.claim_health_alerts(300, 120)) then
+    raise exception 'offline was reported twice';
+  end if;
+  set local role authenticated;
+  perform public.camera_heartbeat(81, false);
+  reset role;
+  select string_agg(kind, ',') into kinds from public.claim_health_alerts(300, 120);
+  if kinds is distinct from 'online' then raise exception 'expected online, got %', kinds; end if;
+  if (select offline_alert_at from public.robots where id = robot) is not null then
+    raise exception 'back online did not clear the offline mark';
+  end if;
+
+  -- The phone cannot touch another robot's heartbeat.
+  perform set_config('request.jwt.claim.sub', '0b0b0004-0000-4000-8000-000000000004', true);
+  set local role authenticated;
+  perform public.camera_heartbeat(10, false);
+  reset role;
+  if (select battery from public.robots where id = robot) <> 81 then
+    raise exception 'one phone changed another robot''s heartbeat';
+  end if;
+
+  -- Robot mode: no offline alert.
+  update public.robots set mode = 'robot', heartbeat_at = now() - interval '1 hour' where id = robot;
+  if exists (select 1 from public.claim_health_alerts(300, 120)) then
+    raise exception 'a robot in robot mode was reported offline';
+  end if;
+end
+$$;
