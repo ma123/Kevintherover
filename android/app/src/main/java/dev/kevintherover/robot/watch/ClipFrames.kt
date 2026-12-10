@@ -68,3 +68,15 @@ fun writePlane(
         for (col in 0 until width) view.put(rowStart + col * pixelStride, src[from + col])
     }
 }
+
+/**
+ * The size frames are scaled to for motion and clips: the longer side at most [maxSide],
+ * the shape kept, both sides even (the encoder and I420 chroma want even sizes).
+ */
+fun watchSize(width: Int, height: Int, maxSide: Int = 640): Pair<Int, Int> {
+    val longer = maxOf(width, height)
+    if (longer <= maxSide) return (width and 1.inv()).coerceAtLeast(2) to (height and 1.inv()).coerceAtLeast(2)
+    val w = (width.toLong() * maxSide / longer).toInt() and 1.inv()
+    val h = (height.toLong() * maxSide / longer).toInt() and 1.inv()
+    return w.coerceAtLeast(2) to h.coerceAtLeast(2)
+}

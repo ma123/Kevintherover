@@ -141,7 +141,7 @@ export function CameraEvents({ robotId, name }: { robotId: string; name: string 
         ) : events === null ? (
           <p>Loading…</p>
         ) : events.length === 0 ? (
-          <p>Nothing has moved yet. The phone watches whenever nobody is on a call.</p>
+          <p>Nothing has moved yet. The phone watches all the time, also while you watch it live.</p>
         ) : (
           <>
             {playing ? (

@@ -53,4 +53,25 @@ class ClipFramesTest {
         assertEquals(first, frame.data)
         assertEquals(5, frame.vOffset)
     }
+
+    @Test
+    fun aCallPictureIsScaledToAtMost640() {
+        assertEquals(640 to 360, watchSize(1280, 720))
+        // Portrait, as a phone may hand it over.
+        assertEquals(360 to 640, watchSize(720, 1280))
+        assertEquals(640 to 480, watchSize(1920, 1440))
+    }
+
+    @Test
+    fun aSmallPictureKeepsItsSizeButEvenSides() {
+        assertEquals(640 to 480, watchSize(640, 480))
+        assertEquals(320 to 240, watchSize(320, 240))
+        assertEquals(320 to 240, watchSize(321, 241))
+    }
+
+    @Test
+    fun oddScaledSidesRoundDownToEven() {
+        // 1000 x 562 -> 640 x 359.68 -> 640 x 358 (even).
+        assertEquals(640 to 358, watchSize(1000, 562))
+    }
 }

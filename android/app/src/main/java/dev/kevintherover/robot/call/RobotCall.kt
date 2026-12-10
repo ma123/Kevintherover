@@ -36,6 +36,7 @@ import dev.kevintherover.robot.rtc.readOutboundVideo
 import dev.kevintherover.robot.watch.MotionDetector
 import dev.kevintherover.robot.watch.WatchFrames
 import dev.kevintherover.robot.watch.lumaGrid
+import dev.kevintherover.robot.watch.watchSize
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +144,10 @@ class RobotCall(
     private var watchSink: VideoSink? = null
     // Touched only on the watch camera's capture thread, after the sink is attached.
     private val detector = MotionDetector()
+    // Camera mode during a call: the call's main camera feeds the same detector. Touched
+    // under the mutex only.
+    private var callWatchTrack: VideoTrack? = null
+    private var callWatchSink: VideoSink? = null
     private var lastSampleAt = 0L
     private val candidates = CandidateBuffer<IceCandidate>()
     private val early = mutableMapOf<String, MutableList<IceCandidate>>()
@@ -259,13 +264,15 @@ class RobotCall(
         scope.launch { mutex.withLock { releasePeer() } }
     }
 
-    /**
-     * Camera mode: keep a low-resolution camera open for motion while no call is up.
-     * Called every second by the runtime, so a watch closed for a call comes back after it.
-     */
-    /** The watch camera is open and looking for motion. */
-    val watching: Boolean get() = watchCamera != null
+    /** Looking for motion: through the watch camera, or the call's own camera during a call. */
+    val watching: Boolean get() = watchCamera != null || callWatchTrack != null
 
+    /**
+     * Camera mode: watch for motion all the time. With no call, a low-resolution camera of
+     * its own; during a call, the call's camera, so a camera being watched still records
+     * events and clips. Called every second by the runtime, so the watch follows calls
+     * coming and going and the call switching cameras.
+     */
     fun setWatching(on: Boolean) {
         watchWanted = on
         scope.launch { mutex.withLock { syncWatch() } }
@@ -274,6 +281,31 @@ class RobotCall(
     private fun syncWatch() {
         val want = watchWanted && pc == null
         if (want && watchCamera == null) startWatch() else if (!want) stopWatch()
+        val callTrack = if (watchWanted && pc != null) mainCamera?.track else null
+        if (callTrack !== callWatchTrack) {
+            detachCallWatch()
+            if (callTrack != null) attachCallWatch(callTrack)
+        }
+    }
+
+    private fun attachCallWatch(track: VideoTrack) {
+        detector.reset()
+        lastSampleAt = 0L
+        val sink = VideoSink { frame -> sample(frame) }
+        track.addSink(sink)
+        callWatchTrack = track
+        callWatchSink = sink
+        Log.i(TAG, "watching for motion during the call")
+    }
+
+    private fun detachCallWatch() {
+        val track = callWatchTrack ?: return
+        val sink = callWatchSink
+        callWatchTrack = null
+        callWatchSink = null
+        // The track may be disposed already (camera swapped or dropped); nothing to remove then.
+        if (sink != null) runCatching { track.removeSink(sink) }
+        watchFrames?.closed()
     }
 
     private fun startWatch() {
@@ -315,7 +347,20 @@ class RobotCall(
         val look = now - lastSampleAt >= WATCH_SAMPLE_MS
         val keep = watchFrames?.wants(now) == true
         if (!look && !keep) return
-        val i420 = frame.buffer.toI420() ?: return
+        // A call's 720p is scaled down first: detection and clips need no more than 640.
+        val source = frame.buffer
+        val (width, height) = watchSize(source.width, source.height)
+        val small = if (width != source.width || height != source.height) {
+            source.cropAndScale(0, 0, source.width, source.height, width, height)
+        } else {
+            null
+        }
+        val converted = try {
+            (small ?: source).toI420()
+        } finally {
+            small?.release()
+        }
+        val i420 = converted ?: return
         try {
             // Kept before the look, so the frame that showed the motion is in the clip.
             if (keep) watchFrames?.keep(i420, frame.rotation, now)
@@ -931,6 +976,7 @@ class RobotCall(
     }
 
     private fun releasePeer() {
+        detachCallWatch()
         val lampWasOn = torchOn
         torchOn = false
         channel?.unregisterObserver()
