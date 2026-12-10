@@ -1514,3 +1514,74 @@ begin
   if not failed then raise exception 'two events shared a clip'; end if;
 end
 $$;
+
+-- motion alerts ----------------------------------------------------------------
+
+insert into auth.users (id, email, is_anonymous) values
+  ('0a1e0001-0000-4000-8000-000000000001', 'alert-owner@example.com', false),
+  ('0a1e0002-0000-4000-8000-000000000002', null, true);
+insert into public.robots (id, device_user_id, owner_id, name, mode) values
+  ('0a1e0003-0000-4000-8000-000000000003',
+   '0a1e0002-0000-4000-8000-000000000002',
+   '0a1e0001-0000-4000-8000-000000000001',
+   'Door cam', 'camera');
+
+do $$
+declare
+  failed boolean;
+  changed int;
+  robot constant uuid := '0a1e0003-0000-4000-8000-000000000003';
+begin
+  -- Off by default: nothing goes out.
+  if public.claim_motion_alert(robot, 600) then
+    raise exception 'an alert went out with alerts off';
+  end if;
+
+  -- The phone cannot switch alerts on for its owner, nor claim an alert itself.
+  perform set_config('request.jwt.claim.sub', '0a1e0002-0000-4000-8000-000000000002', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": true}', true);
+  set local role authenticated;
+  update public.robots set motion_alerts = true where id = robot;
+  get diagnostics changed = row_count;
+  failed := false;
+  begin
+    perform public.claim_motion_alert(robot, 0);
+  exception when insufficient_privilege then failed := true;
+  end;
+  reset role;
+  if changed <> 0 then raise exception 'the phone switched alerts on'; end if;
+  if not failed then raise exception 'the phone could claim an alert'; end if;
+
+  -- The owner switches them on and can read the switch, but not the send time.
+  perform set_config('request.jwt.claim.sub', '0a1e0001-0000-4000-8000-000000000001', true);
+  perform set_config('request.jwt.claims', '{"is_anonymous": false}', true);
+  set local role authenticated;
+  update public.robots set motion_alerts = true where id = robot;
+  get diagnostics changed = row_count;
+  if not (select motion_alerts from public.robots where id = robot) then
+    raise exception 'the owner could not read the alert switch';
+  end if;
+  failed := false;
+  begin
+    perform motion_alert_at from public.robots where id = robot;
+  exception when insufficient_privilege then failed := true;
+  end;
+  reset role;
+  if changed <> 1 then raise exception 'the owner could not switch alerts on'; end if;
+  if not failed then raise exception 'the owner could read motion_alert_at'; end if;
+
+  -- One alert, then quiet until the gap has passed.
+  if not public.claim_motion_alert(robot, 600) then raise exception 'the first alert was refused'; end if;
+  if public.claim_motion_alert(robot, 600) then raise exception 'a second alert went out within the gap'; end if;
+  update public.robots set motion_alert_at = now() - interval '11 minutes' where id = robot;
+  if not public.claim_motion_alert(robot, 600) then raise exception 'an alert after the gap was refused'; end if;
+
+  -- A failed send frees the slot.
+  perform public.release_motion_alert(robot);
+  if not public.claim_motion_alert(robot, 600) then raise exception 'a released alert stayed claimed'; end if;
+
+  -- No owner, no alert.
+  update public.robots set owner_id = null, motion_alert_at = null where id = robot;
+  if public.claim_motion_alert(robot, 0) then raise exception 'an alert went out for an unpaired robot'; end if;
+end
+$$;

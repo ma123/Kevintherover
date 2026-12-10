@@ -28,6 +28,8 @@ private data class CameraEventRow(
 class CameraEvents(
     private val scope: CoroutineScope,
     private val client: () -> SupabaseClient?,
+    /** Called once after fresh events went up, so the owner can be alerted. */
+    private val onFreshEvent: suspend () -> Unit = {},
 ) {
     private val lock = Mutex()
     private val pending = ArrayDeque<CameraEventRow>()
@@ -44,23 +46,42 @@ class CameraEvents(
 
     suspend fun flush() {
         val supabase = client() ?: return
+        var fresh = false
         lock.withLock {
-            while (pending.isNotEmpty()) {
+            var failed = false
+            while (!failed && pending.isNotEmpty()) {
                 try {
-                    supabase.postgrest.from("camera_events").insert(pending.first())
+                    val row = pending.first()
+                    supabase.postgrest.from("camera_events").insert(row)
                     pending.removeFirst()
+                    if (isFresh(row.at, System.currentTimeMillis())) fresh = true
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     Log.w(TAG, "camera event upload failed, ${pending.size} waiting", error)
-                    return
+                    failed = true
                 }
+            }
+        }
+        // Outside the lock: the alert is a web call and must not hold up new events.
+        if (fresh) {
+            try {
+                onFreshEvent()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "motion alert request failed", error)
             }
         }
     }
 
+    /** Events that waited offline are old news: no alert for them. */
+    private fun isFresh(at: String, nowMs: Long): Boolean =
+        runCatching { nowMs - Instant.parse(at).toEpochMilli() < FRESH_MS }.getOrDefault(false)
+
     private companion object {
         const val TAG = "Kevin"
         const val LIMIT = 100
+        const val FRESH_MS = 2 * 60_000L
     }
 }

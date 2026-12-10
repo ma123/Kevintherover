@@ -37,6 +37,7 @@ import dev.kevintherover.robot.trip.TripRecorder
 import dev.kevintherover.robot.trip.TripSample
 import dev.kevintherover.robot.trip.TripStore
 import dev.kevintherover.robot.trip.TripUploader
+import dev.kevintherover.robot.net.requestMotionAlert
 import dev.kevintherover.robot.watch.CameraEvents
 import dev.kevintherover.robot.watch.MotionClips
 import io.github.jan.supabase.SupabaseClient
@@ -145,7 +146,7 @@ class RobotRuntime(private val app: Application) {
     private val tripUploader = TripUploader(app, tripStore, client = { client }, callLive = { linkLive }, currentRobot = { missionId })
     private val trips = TripRecorder(tripStore, onFinished = { tripUploader.kick() })
     // Camera mode: motion events for mission control.
-    private val cameraEvents = CameraEvents(scope, client = { client })
+    private val cameraEvents = CameraEvents(scope, client = { client }, onFreshEvent = { requestAlert() })
     private val motionClips = MotionClips(app.filesDir, scope, client = { client })
     // Wall-clock times of motion events, for the camera screen. Guarded by itself.
     private val motionTimes = ArrayDeque<Long>()
@@ -679,6 +680,14 @@ class RobotRuntime(private val app: Application) {
         _ui.update { it.copy(lastMotionAt = at, motionToday = today) }
         val clipId = motionClips.capture(robotId, SystemClock.elapsedRealtime())
         cameraEvents.record(robotId, at, score, clipId)
+    }
+
+    /** The owner may want an e-mail about the event just written; the web decides. */
+    private suspend fun requestAlert() {
+        if (!cameraMode) return
+        val token = client?.auth?.currentAccessTokenOrNull() ?: return
+        val answered = withContext(Dispatchers.IO) { requestMotionAlert(secrets.webBaseUrl, token) }
+        if (!answered) Log.w(TAG, "motion alert: the web did not take it")
     }
 
     private fun onRobotEvent(kind: String) {
