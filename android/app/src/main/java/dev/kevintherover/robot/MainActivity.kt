@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import dev.kevintherover.robot.boot.Comeback
 import dev.kevintherover.robot.ui.KevinScreen
 
 class MainActivity : ComponentActivity() {
@@ -44,6 +45,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // In the foreground, Android lets the service start even if it was refused in the background.
         runtime().ensureForeground()
+        Comeback.clear(this)
+        askOverlayOnce()
     }
 
     private fun runtime() = (application as KevinApp).runtime
@@ -87,9 +90,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * "Display over other apps" lets Kevin reopen his screen after the phone restarts, so
+     * he comes back with his camera without anyone tapping. Asked once, after the
+     * permissions and the battery question, so only one settings screen opens at a time.
+     */
+    private fun askOverlayOnce() {
+        if (Settings.canDrawOverlays(this)) return
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(ASKED_OVERLAY, false)) return
+        val missing = neededPermissions().any { permission ->
+            ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing) return
+        val power = getSystemService(PowerManager::class.java)
+        val batterySettled = prefs.getBoolean(ASKED_BATTERY, false) ||
+            power?.isIgnoringBatteryOptimizations(packageName) == true
+        if (!batterySettled) return
+        prefs.edit().putBoolean(ASKED_OVERLAY, true).apply()
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+            .setData(Uri.parse("package:$packageName"))
+        try {
+            startActivity(intent)
+        } catch (error: Exception) {
+            Log.e(TAG, "overlay settings", error)
+        }
+    }
+
     private companion object {
         const val TAG = "Kevin"
         const val PREFS = "kevin-robot"
         const val ASKED_BATTERY = "asked-battery"
+        const val ASKED_OVERLAY = "asked-overlay"
     }
 }
