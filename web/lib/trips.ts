@@ -127,15 +127,20 @@ function trackMeters(a: { lat: number; lon: number }, b: { lat: number; lon: num
   return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
 }
 
+/** Speeds are averaged over at least this long, like the phone's top speed. */
+const TRACK_WINDOW_S = 5;
+
 /**
  * Speed in km/h from the GPS track, one value per counted point and null elsewhere.
  * Many phones report no GPS speed (or 0) at walking pace, so the track is the honest
- * source: distance between counted points over the time between them.
+ * source. Each value is the distance over the last 5 s of counted steps, divided by
+ * at least 5 s, so one quick hop between two fixes does not read as 27 km/h.
  */
 export function trackSpeedsKmh(
   points: { ts: string; lat: number | null; lon: number | null; accuracy_m: number | null }[],
 ): (number | null)[] {
   const out: (number | null)[] = points.map(() => null);
+  const steps: { meters: number; seconds: number }[] = [];
   let anchor: { lat: number; lon: number; t: number } | null = null;
   points.forEach((point, index) => {
     if (point.lat === null || point.lon === null) return;
@@ -150,7 +155,14 @@ export function trackSpeedsKmh(
     if (seconds <= 0) return;
     const meters = trackMeters(anchor, here);
     if (meters / seconds > TRACK_MAX_JUMP_MPS || meters < TRACK_MIN_STEP_M) return;
-    out[index] = (meters / seconds) * 3.6;
+    steps.push({ meters, seconds });
+    let windowMeters = 0;
+    let windowSeconds = 0;
+    for (let i = steps.length - 1; i >= 0 && windowSeconds < TRACK_WINDOW_S; i--) {
+      windowMeters += steps[i]!.meters;
+      windowSeconds += steps[i]!.seconds;
+    }
+    out[index] = (windowMeters / Math.max(windowSeconds, TRACK_WINDOW_S)) * 3.6;
     anchor = here;
   });
   return out;
