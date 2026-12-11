@@ -155,21 +155,18 @@ If the dashboard shows a publishable key (`sb_publishable_...`) instead of the l
 | `CLOUDFLARE_TURN_KEY_ID` | no | Cloudflare TURN key id |
 | `CLOUDFLARE_TURN_API_TOKEN` | no | Cloudflare TURN key API token |
 | `BREVO_API_KEY` | no | Brevo → SMTP & API → API keys. A key with contact access is enough. |
-| `BREVO_LIST_ID` | no | Contacts → Lists. The number in the list URL. |
-| `BREVO_DOI_TEMPLATE_ID` | no | Marketing → Templates. The number of the double opt-in template. |
 | `BREVO_SENDER_EMAIL` | no | Senders, domains and dedicated IPs → Senders. A verified sender address. Needed for motion alerts from cameras, which go out through the same `BREVO_API_KEY`. Without it the Motion panel's alert switch saves, but no e-mail is sent. |
 | `CAMERA_HEALTH_SECRET` | no | Any random 24+ characters (`openssl rand -hex 24`). The scheduled job in Supabase sends it to `/api/camera-health`; see `supabase/setup/camera_health_cron.sql`, which you run once in the SQL editor with the same value. Without it no offline or unplugged e-mails go out. |
 | `DISCORD_WEBHOOK_URL` | no | Discord → Server settings → Integrations → Webhooks → Copy URL. Gets an alert for every magic-link and Google sign-in attempt, success, and failure, and for every newsletter signup. |
 
 The anon key is public by design. Row-level security is what limits it. The service role key can read and write past those policies, including the waitlist. If it leaks, rotate it in the dashboard. The Brevo key can add people to the newsletter. It stays on the server. If it leaks, delete it in Brevo and make a new one.
 
-The landing form does not send mail until all three Brevo values are set. In Brevo:
+The landing form sends its own confirmation e-mail, so Brevo needs no list and no template. In Brevo:
 
-1. Create a list for the mission notes. Copy the numeric id from the list URL into `BREVO_LIST_ID`.
-2. Create an API key and put it in `BREVO_API_KEY`.
-3. Create the confirmation template. Marketing → Templates → Create a template → Email. In advanced settings, set the tag to `optin` and activate the template. The button link is `{{ params.DOIurl }}`. Copy the template id into `BREVO_DOI_TEMPLATE_ID`.
+1. Create an API key and put it in `BREVO_API_KEY`.
+2. Verify a sender address (Senders, domains and dedicated IPs → Senders) and put it in `BREVO_SENDER_EMAIL`. The same sender is used for the camera alerts.
 
-The form tells the person: "By sending this, you ask for mission notes by email. You can unsubscribe any time." Put that same sentence in the confirmation template, above the button. Brevo adds the address to the list only after they click. The click then opens the site at `/?waitlist=confirmed`. That address is the public site URL from the table above, or the Vercel production host when the site URL is empty.
+The confirmation e-mail's text lives in `web/lib/newsletter.ts`. A click on its button opens `/newsletter/confirm`, and confirming there opens the site at `/?waitlist=confirmed`. Confirmed addresses are in `waitlist` (`confirmed_at` set) and are also saved as Brevo contacts.
 
 Android, in a later phase, gets `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `WEB_BASE_URL` from `android/local.properties` on the machine that builds the app. It uses the anon key, then an anonymous user token. It never gets the service role key.
 
@@ -231,7 +228,7 @@ Routes:
 - `GET /api/ice` requires `Authorization: Bearer <supabase access token>`. It works for an operator and for a robot's anonymous user. With both Cloudflare variables set, it returns short-lived TURN credentials (ttl 86400). With either variable missing, it returns only `stun:stun.cloudflare.com:3478`. If Cloudflare is configured and the call fails, the route returns 502.
 - `/dev/robot` exists only in `next dev`. It is a second browser tab that pretends to be the phone.
 
-The newsletter form allows 5 posts per IP address per 10 minutes, counted in memory on each server instance. A hidden `company` field is a honeypot: if it is filled, the route pretends the signup worked and stores nothing. A real address is sent to Brevo's double opt-in endpoint. Brevo mails the confirmation. The address joins `BREVO_LIST_ID` only after that click. The same address is also written to `waitlist` when the service role key is set. That row is a local copy of the request. A Brevo duplicate gets an "already on the list" message. A duplicate row does not change the answer: if Brevo just sent a confirmation, the person still sees the check-your-inbox message. If Brevo accepts the address and the local insert fails for another reason, they still see that message. If any Brevo variable is missing, the form says the list is not plugged in. Open a magic link in the same browser that requested it, because the PKCE verifier lives in that browser.
+The newsletter form allows 5 posts per IP address per 10 minutes, counted in memory on each server instance. A hidden `company` field is a honeypot: if it is filled, the route pretends the signup worked and stores nothing. A real address is written to `waitlist` (unconfirmed) and the site sends the confirmation e-mail itself through Brevo's transactional API, with the template in `web/lib/newsletter.ts`. It needs only `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and the Supabase service role; no Brevo list or template. The link in the e-mail is signed (HMAC with a key derived from `BREVO_API_KEY`) and works for 7 days. It opens `/newsletter/confirm`, which shows a button; the click, not the visit, sets `waitlist.confirmed_at`, because mail scanners open links on their own. The confirmed address is also saved as a Brevo contact (no list), for later mission e-mails. An address that is confirmed already gets no second e-mail, but the same answer as a new one, so the form does not tell anyone who is on the list. If the Brevo key, the sender or the service role is missing, the form says the list is not plugged in. Open a magic link in the same browser that requested it, because the PKCE verifier lives in that browser.
 
 `cd web && npm test` checks the email, Brevo signup, rate limit, pairing code, ICE, protocol, and drive helpers. `npm run build` and `npm run typecheck` check the app.
 
