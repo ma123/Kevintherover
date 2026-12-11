@@ -52,7 +52,7 @@ export function motionEmail(options: { cameraName: string; score: number; appUrl
   const text = [
     `${name} saw motion a moment ago (${pct}% of the picture moved).`,
     "",
-    `Watch it live or play the clip in mission control: ${options.appUrl}`,
+    `Watch it live in mission control: ${options.appUrl}`,
     "",
     `You get at most one of these every ${minutes} minutes per camera. Turn them off in the Motion panel in mission control.`,
   ].join("\n");
@@ -76,13 +76,13 @@ export function tamperEmail(options: { cameraName: string; kind: "covered" | "mo
   const text = [
     `The picture from ${name} ${what}.`,
     "",
-    `See the clip from just before in mission control: ${options.appUrl}`,
+    `Check on it in mission control: ${options.appUrl}`,
     "",
     `You get at most one of these every ${minutes} minutes per camera. Turn them off in the Motion panel in mission control.`,
   ].join("\n");
   const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#141414;line-height:1.5">
 <p>The picture from <strong>${escapeHtml(name)}</strong> ${what}.</p>
-<p><a href="${escapeHtml(options.appUrl)}" style="display:inline-block;background:#141414;color:#F4EFE4;padding:10px 16px;text-decoration:none">See the clip</a></p>
+<p><a href="${escapeHtml(options.appUrl)}" style="display:inline-block;background:#141414;color:#F4EFE4;padding:10px 16px;text-decoration:none">Open mission control</a></p>
 <p style="color:#555;font-size:13px">You get at most one of these every ${minutes} minutes per camera. Turn them off in the Motion panel in mission control.</p>
 </body></html>`;
   return { subject, html, text };

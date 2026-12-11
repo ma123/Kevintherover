@@ -50,7 +50,7 @@ Kevin is an old phone that grew wheels. He is going to drive 3.9 km of Slovak fi
 - Works on Wi-Fi or a SIM, from any network, through a TURN relay when a network is strict. No ports to open on your router.
 - Standby after 10 minutes with nobody watching; wakes when you open it.
 
-- In camera mode, motion detection all the time, also during a live view: each event is listed in mission control with a 10-second clip (2 s before the motion, 8 s after, up to 640×480, about 750 kB) you can play there. Clips are stored privately in your Supabase project and deleted after a week.
+- In camera mode, motion detection all the time, also during a live view, with each event listed in mission control. The app can also record a 10-second clip per event (2 s before, 8 s after, up to 640×480, about 750 kB), stored privately in your Supabase project for a week and playable in mission control; clips are switched off for now (`CLIPS_ENABLED` in `RobotRuntime`).
 
 - Optional e-mail when something moves and nobody is watching live, at most one every 10 minutes per camera, switched on in the Motion panel.
 - Tamper events: the phone notices when its lens is covered (the picture goes dark and flat) or when it is turned away from where it was set up, records a clip, and can e-mail you through a separate switch.

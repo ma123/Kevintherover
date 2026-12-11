@@ -483,7 +483,8 @@ class RobotRuntime(private val app: Application) {
             },
             onBye = { trips.bye(System.currentTimeMillis()) },
             onMotion = { score -> onMotion(score) },
-            watchFrames = motionClips,
+            // With clips off, frames are not copied for them at all.
+            watchFrames = if (CLIPS_ENABLED) motionClips else null,
             onCovered = { onTamper("covered") },
             onStage = { stage ->
                 callStage = stage
@@ -714,7 +715,7 @@ class RobotRuntime(private val app: Application) {
         if (!cameraMode) return
         val robotId = missionId ?: return
         Log.i(TAG, "camera $kind")
-        val clipId = motionClips.capture(robotId, SystemClock.elapsedRealtime())
+        val clipId = if (CLIPS_ENABLED) motionClips.capture(robotId, SystemClock.elapsedRealtime()) else null
         cameraEvents.record(robotId, System.currentTimeMillis(), 1.0, clipId, kind)
     }
 
@@ -728,7 +729,7 @@ class RobotRuntime(private val app: Application) {
             motionInLastDay(motionTimes, at)
         }
         _ui.update { it.copy(lastMotionAt = at, motionToday = today) }
-        val clipId = motionClips.capture(robotId, SystemClock.elapsedRealtime())
+        val clipId = if (CLIPS_ENABLED) motionClips.capture(robotId, SystemClock.elapsedRealtime()) else null
         cameraEvents.record(robotId, at, score, clipId)
     }
 
@@ -808,6 +809,11 @@ class RobotRuntime(private val app: Application) {
         const val TAG = "Kevin"
         /** A camera says it is alive this often; the server calls it offline after 5 minutes. */
         const val HEARTBEAT_MS = 60_000L
+        /**
+         * Record and upload a ~10 s clip for each camera event. Off for now: events are still
+         * written (and e-mailed) without a clip. Clips already waiting on the phone still go up.
+         */
+        const val CLIPS_ENABLED = false
         const val PREFS = "kevin-robot"
         const val STOPPED = "stopped"
         const val STANDBY = "standby"
