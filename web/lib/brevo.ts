@@ -70,6 +70,36 @@ export function brevoConfigFromEnv(
   });
 }
 
+/**
+ * Which newsletter settings are missing or unusable, by name only (never the values),
+ * so the server log says what to fix instead of just "not configured".
+ */
+export function brevoConfigProblems(
+  env: {
+    BREVO_API_KEY?: string | undefined;
+    BREVO_LIST_ID?: string | undefined;
+    BREVO_DOI_TEMPLATE_ID?: string | undefined;
+    [name: string]: string | undefined;
+  } = process.env,
+  redirectionUrl?: string,
+): string[] {
+  const problems: string[] = [];
+  const describe = (name: string, value: string | undefined, ok: boolean, rule: string) => {
+    if (ok) return;
+    problems.push(value?.trim() ? `${name} is set but ${rule}` : `${name} is not set`);
+  };
+  describe("BREVO_API_KEY", env.BREVO_API_KEY, readApiKey(env.BREVO_API_KEY) !== null, "is not a usable key");
+  describe("BREVO_LIST_ID", env.BREVO_LIST_ID, readPositiveInt(env.BREVO_LIST_ID) !== null, "is not a positive whole number");
+  describe(
+    "BREVO_DOI_TEMPLATE_ID",
+    env.BREVO_DOI_TEMPLATE_ID,
+    readPositiveInt(env.BREVO_DOI_TEMPLATE_ID) !== null,
+    "is not a positive whole number",
+  );
+  if (!readRedirect(redirectionUrl)) problems.push("the confirmation page URL could not be built (NEXT_PUBLIC_SITE_URL?)");
+  return problems;
+}
+
 function errorCode(text: string): string | null {
   try {
     const body = JSON.parse(text) as { code?: unknown };

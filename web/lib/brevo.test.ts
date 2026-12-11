@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   brevoConfigFromEnv,
+  brevoConfigProblems,
   readBrevoConfig,
   readPositiveInt,
   subscribeNewsletter,
@@ -156,5 +157,32 @@ describe("subscribeNewsletter", () => {
     });
     assert.deepEqual(result, { ok: false, status: 502, code: "Error" });
     assert.equal(JSON.stringify(result).includes(config.apiKey), false);
+  });
+});
+
+describe("brevoConfigProblems", () => {
+  const redirect = "https://www.kevintherover.com/newsletter/confirmed";
+
+  it("names each missing or bad setting, never its value", () => {
+    const problems = brevoConfigProblems({ BREVO_API_KEY: "xkeysib-secret-value", BREVO_LIST_ID: "abc" }, redirect);
+    assert.deepEqual(problems, [
+      "BREVO_LIST_ID is set but is not a positive whole number",
+      "BREVO_DOI_TEMPLATE_ID is not set",
+    ]);
+    assert.equal(problems.join(" ").includes("secret-value"), false);
+  });
+
+  it("is empty when everything is in place", () => {
+    assert.deepEqual(
+      brevoConfigProblems({ BREVO_API_KEY: "xkeysib-12345678", BREVO_LIST_ID: "3", BREVO_DOI_TEMPLATE_ID: "7" }, redirect),
+      [],
+    );
+  });
+
+  it("notices a missing confirmation page", () => {
+    assert.match(
+      brevoConfigProblems({ BREVO_API_KEY: "xkeysib-12345678", BREVO_LIST_ID: "3", BREVO_DOI_TEMPLATE_ID: "7" }).join(),
+      /confirmation page/,
+    );
   });
 });

@@ -1,5 +1,5 @@
 import { after, NextResponse } from "next/server";
-import { brevoConfigFromEnv, subscribeNewsletter } from "@/lib/brevo";
+import { brevoConfigFromEnv, brevoConfigProblems, subscribeNewsletter } from "@/lib/brevo";
 import { requestContext, sendWaitlistAlert } from "@/lib/discord";
 import { normalizeEmail } from "@/lib/email";
 import { originAllowed } from "@/lib/origin";
@@ -91,9 +91,12 @@ export async function POST(request: Request) {
     return respond(request, submission.asJson, 429, "slow");
   }
 
-  const brevo = brevoConfigFromEnv(process.env, newsletterRedirectUrl());
+  const redirect = newsletterRedirectUrl();
+  const brevo = brevoConfigFromEnv(process.env, redirect);
   if (!brevo) {
-    console.error("newsletter signup skipped: Brevo is not configured");
+    console.error(
+      `newsletter signup skipped: Brevo is not configured: ${brevoConfigProblems(process.env, redirect).join("; ")}`,
+    );
     return respond(request, submission.asJson, 503, "offline");
   }
 
