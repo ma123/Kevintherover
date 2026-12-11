@@ -8,7 +8,7 @@ import { contactEmail } from "./site.ts";
  */
 export const operatorName = "";
 
-export const legalUpdated = "30 November 2026";
+export const legalUpdated = "11 December 2026";
 
 export function operatorLabel(name: string = operatorName): string {
   const trimmed = name.trim();

@@ -117,8 +117,25 @@ export default function PrivacyPage() {
             a direct path, an encrypted relay carries the call.
           </li>
           <li>
-            I do not record or store that stream. The database only knows which robot is
-            online and who owns it.
+            I do not record or store the video or the sound. The database knows which robot
+            is online and who owns it, and keeps trip logs (below).
+          </li>
+          <li>
+            <strong>Trip logs:</strong> during a drive, the Kevin app on the phone saves one
+            sample a second: GPS position and accuracy, speed, the wheel commands, motor
+            battery voltage, phone battery and temperature, and connection quality. When the
+            drive ends, the phone uploads the log to the database, so the owner can see the
+            route and charts. Trips are private to the robot&apos;s owner unless the owner
+            makes one public.
+          </li>
+          <li>
+            <strong>Why and legal basis:</strong> to show you where your robot went and how
+            it behaved. This is part of the service you asked for (Art. 6(1)(b)).
+          </li>
+          <li>
+            <strong>How long:</strong> until you remove the robot from your account (that
+            deletes its trips) or ask me to delete your account. See{" "}
+            <a href="#delete">Delete your account</a>.
           </li>
           <li>
             Whoever runs a robot is responsible for where they point it. See the{" "}
@@ -190,6 +207,34 @@ export default function PrivacyPage() {
           I do not sell personal data, I do not use it for advertising, and I make no
           automated decisions about anyone.
         </p>
+      </LegalSection>
+
+      <LegalSection id="delete" title="Delete your account">
+        <p>
+          This covers the Kevin the Rover website, Mission Control, and the Kevin app for
+          Android (published on Google Play by Kevin the Rover).
+        </p>
+        <ul>
+          <li>
+            <strong>Delete one robot and its trips yourself:</strong> sign in to Mission
+            Control, find the robot in your garage, and choose Remove, then Confirm remove. The robot, its pairing,
+            and all of its trip logs and route points are deleted at once.
+          </li>
+          <li>
+            <strong>Delete your whole account:</strong> write to {mail} from the address you
+            sign in with, subject &quot;Delete my account&quot;. I delete it within 30 days
+            and confirm by email.
+          </li>
+          <li>
+            <strong>What is deleted:</strong> your email address and sign-in records, every
+            robot you paired, and all their trip logs (GPS positions, speeds, voltages).
+          </li>
+          <li>
+            <strong>What is kept:</strong> nothing tied to you, except the email conversation
+            about the deletion, kept only as long as needed to answer (see section 7).
+            Copies in the hosting provider&apos;s backups disappear when those backups expire.
+          </li>
+        </ul>
       </LegalSection>
 
       <LegalSection id="rights" title="Your rights">
