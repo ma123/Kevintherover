@@ -92,6 +92,8 @@ export async function sendMotionEmail(options: {
   sender: AlertSender;
   to: string;
   email: MotionEmail;
+  /** Brevo tag, for telling the kinds of e-mail apart in its logs. */
+  tag?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: true } | { ok: false; status: number }> {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -109,7 +111,7 @@ export async function sendMotionEmail(options: {
         subject: options.email.subject,
         htmlContent: options.email.html,
         textContent: options.email.text,
-        tags: ["motion-alert"],
+        tags: [options.tag ?? "motion-alert"],
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(8000),

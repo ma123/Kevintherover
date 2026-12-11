@@ -1763,3 +1763,29 @@ begin
   end if;
 end
 $$;
+
+-- waitlist confirmation -----------------------------------------------------------
+
+do $$
+begin
+  -- The Data API runs with extensions on the search path (Supabase's default), so
+  -- citext's own case-insensitive = applies; the web looks addresses up that way.
+  set local search_path = public, extensions;
+  insert into public.waitlist (email, source) values ('Confirm.Me@Example.com', 'landing');
+  if (select confirmed_at from public.waitlist where email = 'confirm.me@example.com') is not null then
+    raise exception 'a new waitlist address started confirmed';
+  end if;
+  update public.waitlist set confirmed_at = now() where email = 'CONFIRM.ME@example.com';
+  if (select confirmed_at from public.waitlist where email = 'confirm.me@example.com') is null then
+    raise exception 'confirming by address (any case) did not stick';
+  end if;
+  -- Still no access for signed-in users or the public.
+  set local role authenticated;
+  begin
+    perform 1 from public.waitlist;
+    raise exception 'authenticated could read the waitlist';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+end
+$$;

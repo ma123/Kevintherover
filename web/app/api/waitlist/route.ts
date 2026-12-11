@@ -1,10 +1,11 @@
 import { after, NextResponse } from "next/server";
-import { brevoConfigFromEnv, subscribeNewsletter } from "@/lib/brevo";
 import { requestContext, sendWaitlistAlert } from "@/lib/discord";
 import { normalizeEmail } from "@/lib/email";
+import { readAlertSender, sendMotionEmail } from "@/lib/motion-alert";
+import { confirmEmail, confirmToken } from "@/lib/newsletter";
 import { originAllowed } from "@/lib/origin";
 import { allowWaitlist, allowWaitlistEmail } from "@/lib/rate-limit";
-import { newsletterRedirectUrl } from "@/lib/site";
+import { absoluteUrl } from "@/lib/site";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { waitlistMessages, type WaitlistCode } from "@/lib/waitlist";
 
@@ -91,30 +92,51 @@ export async function POST(request: Request) {
     return respond(request, submission.asJson, 429, "slow");
   }
 
-  const brevo = brevoConfigFromEnv(process.env, newsletterRedirectUrl());
-  if (!brevo) {
-    console.error("newsletter signup skipped: Brevo is not configured");
+  // The site sends its own confirmation e-mail: Brevo's key and a verified sender only.
+  const sender = readAlertSender();
+  const admin = createAdminClient();
+  if (!sender || !admin) {
+    console.error(
+      `newsletter signup skipped: ${[
+        !sender && "BREVO_API_KEY or BREVO_SENDER_EMAIL is missing",
+        !admin && "the Supabase service role is missing",
+      ]
+        .filter(Boolean)
+        .join("; ")}`,
+    );
     return respond(request, submission.asJson, 503, "offline");
   }
 
-  const signup = await subscribeNewsletter({ email, config: brevo });
-  if (!signup.ok) {
-    console.error("brevo newsletter failed", signup.status, signup.code);
-    const context = requestContext(request.headers);
-    after(() =>
-      sendWaitlistAlert({ outcome: "failed", email, detail: `${signup.status} ${signup.code}`, ...context }),
-    );
+  const { data: known, error: lookupError } = await admin
+    .from("waitlist")
+    .select("confirmed_at")
+    .eq("email", email)
+    .maybeSingle();
+  if (lookupError) {
+    console.error("waitlist lookup failed", lookupError);
     return respond(request, submission.asJson, 502, "down");
   }
 
-  const admin = createAdminClient();
-  if (!admin) {
-    console.info("waitlist insert skipped: Supabase service role is not configured");
-  } else {
+  const context = requestContext(request.headers);
+  // Confirmed already: no second e-mail, but the same answer as for a new address.
+  if (known?.confirmed_at) {
+    after(() => sendWaitlistAlert({ outcome: "already", email, ...context }));
+    return respond(request, submission.asJson, 200, "ok");
+  }
+  if (!known) {
     const { error } = await admin.from("waitlist").insert({ email, source: "landing" });
     if (error && error.code !== "23505") {
       console.error("waitlist insert failed", error);
+      return respond(request, submission.asJson, 502, "down");
     }
+  }
+
+  const link = absoluteUrl(`/newsletter/confirm?token=${encodeURIComponent(confirmToken(email, Date.now(), sender.apiKey))}`);
+  const sent = await sendMotionEmail({ sender, to: email, email: confirmEmail(link), tag: "newsletter-confirm" });
+  if (!sent.ok) {
+    console.error("newsletter confirmation e-mail failed", sent.status);
+    after(() => sendWaitlistAlert({ outcome: "failed", email, detail: `Brevo ${sent.status}`, ...context }));
+    return respond(request, submission.asJson, 502, "down");
   }
 
   // The same answer for a new and a known address: otherwise anyone could check
@@ -122,7 +144,6 @@ export async function POST(request: Request) {
   const code: WaitlistCode = "ok";
   // Sent after the response, so Discord never slows the form. Bots caught by the
   // honeypot or the rate limit never get here.
-  const context = requestContext(request.headers);
-  after(() => sendWaitlistAlert({ outcome: signup.status, email, ...context }));
+  after(() => sendWaitlistAlert({ outcome: known ? "already" : "created", email, ...context }));
   return respond(request, submission.asJson, 200, code);
 }

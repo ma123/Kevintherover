@@ -70,14 +70,17 @@ export type Database = {
           email: string;
           created_at: string;
           source: string | null;
+          confirmed_at: string | null;
         };
         Insert: {
           email: string;
           source?: string | null;
+          confirmed_at?: string | null;
         };
         Update: {
           email?: string;
           source?: string | null;
+          confirmed_at?: string | null;
         };
         Relationships: [];
       };

@@ -222,7 +222,7 @@ The token stays on the server. `GET /api/ice` exchanges it for short-lived (24 h
 | `NEXT_PUBLIC_SITE_URL` | no | Your public origin, e.g. `https://kevin.example.com`. On Vercel it may stay empty. |
 | `CLOUDFLARE_TURN_KEY_ID` | **yes** | From step 4 |
 | `CLOUDFLARE_TURN_API_TOKEN` | **yes** | From step 4 |
-| `BREVO_API_KEY`, `BREVO_LIST_ID`, `BREVO_DOI_TEMPLATE_ID` | **yes** | Optional newsletter; see [setup.md §6](docs/setup.md#6-vercel-environment-variables) |
+| `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | **yes** | Optional newsletter; see [setup.md §6](docs/setup.md#6-vercel-environment-variables) |
 | `DISCORD_WEBHOOK_URL` | **yes** | Optional sign-in alerts |
 
 Never add `NEXT_PUBLIC_` to a secret: that prefix ships the value to every browser.
@@ -318,7 +318,6 @@ Most "it does not work" reports are a URL in the wrong place. All of them in one
 | `web/.env.local` / Vercel | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | `https://<your-host>` |
 | `android/local.properties` | `SUPABASE_URL` | `https://<project-ref>.supabase.co` | same |
 | `android/local.properties` | `WEB_BASE_URL` | `http://<your-LAN-IP>:3000` | `https://<your-host>` |
-| Brevo → double opt-in template | Button link | `{{ params.DOIurl }}` | same |
 
 After you change `local.properties`, rebuild the app. After you change a `NEXT_PUBLIC_*` value, rebuild or redeploy the site.
 

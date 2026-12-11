@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { homeDescription, homeTitle, newsletterRedirectUrl, resolveSiteUrl } from "./site.ts";
+import { homeDescription, homeTitle, resolveSiteUrl } from "./site.ts";
 
 describe("public copy", () => {
   it("keeps the home snippet about the crossing", () => {
@@ -36,11 +36,3 @@ describe("resolveSiteUrl", () => {
   });
 });
 
-describe("newsletterRedirectUrl", () => {
-  it("lands on the homepage confirmation", () => {
-    assert.equal(
-      newsletterRedirectUrl(new URL("https://kevin.example")),
-      "https://kevin.example/?waitlist=confirmed",
-    );
-  });
-});

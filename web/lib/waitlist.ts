@@ -7,6 +7,7 @@ export const waitlistMessages = {
   down: "I couldn't send that note. Try again in a minute.",
   offline: "The list isn't plugged in yet.",
   rejected: "That request didn't come from this site.",
+  expired: "That link has expired or got cut. Leave your email again and I'll send a fresh one.",
 } as const;
 
 export type WaitlistCode = keyof typeof waitlistMessages;
