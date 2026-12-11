@@ -117,8 +117,24 @@ export default function PrivacyPage() {
             a direct path, an encrypted relay carries the call.
           </li>
           <li>
-            I do not record or store that stream. The database only knows which robot is
-            online and who owns it.
+            I do not record or store the video or the sound. The database knows which robot
+            is online and who owns it, and keeps trip logs (below).
+          </li>
+          <li>
+            <strong>Trip logs:</strong> during a drive, the Kevin app on the phone saves one
+            sample a second: GPS position and accuracy, speed, the wheel commands, motor
+            battery voltage, phone battery and temperature, and connection quality. When the
+            drive ends, the phone uploads the log to the database, so the owner can see the
+            route and charts. Trips are private to the robot&apos;s owner unless the owner
+            makes one public.
+          </li>
+          <li>
+            <strong>Why and legal basis:</strong> to show you where your robot went and how
+            it behaved. This is part of the service you asked for (Art. 6(1)(b)).
+          </li>
+          <li>
+            <strong>How long:</strong> until you delete the trip, remove the robot, or ask
+            me to delete your account.
           </li>
           <li>
             Whoever runs a robot is responsible for where they point it. See the{" "}
