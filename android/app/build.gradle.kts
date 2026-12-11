@@ -21,7 +21,8 @@ fun quotedLocal(name: String): String {
 
 android {
     namespace = "dev.kevintherover.robot"
-    // Target stays 35. The current Compose libraries need platform 37.2 to compile.
+    // Google Play requires targetSdk 36 for new apps and updates (since 31 Aug 2026).
+    // The current Compose libraries need platform 37.2 to compile.
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -31,8 +32,8 @@ android {
     defaultConfig {
         applicationId = "dev.kevintherover.robot"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 9
+        targetSdk = 36
+        versionCode = 10
         versionName = "0.8.0"
 
         buildConfigField("String", "SUPABASE_URL", quotedLocal("SUPABASE_URL"))
