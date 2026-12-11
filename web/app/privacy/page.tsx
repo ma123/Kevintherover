@@ -133,8 +133,9 @@ export default function PrivacyPage() {
             it behaved. This is part of the service you asked for (Art. 6(1)(b)).
           </li>
           <li>
-            <strong>How long:</strong> until you delete the trip, remove the robot, or ask
-            me to delete your account.
+            <strong>How long:</strong> until you remove the robot from your account (that
+            deletes its trips) or ask me to delete your account. See{" "}
+            <a href="#delete">Delete your account</a>.
           </li>
           <li>
             Whoever runs a robot is responsible for where they point it. See the{" "}
@@ -206,6 +207,34 @@ export default function PrivacyPage() {
           I do not sell personal data, I do not use it for advertising, and I make no
           automated decisions about anyone.
         </p>
+      </LegalSection>
+
+      <LegalSection id="delete" title="Delete your account">
+        <p>
+          This covers the Kevin the Rover website, Mission Control, and the Kevin app for
+          Android (published on Google Play by Kevin the Rover).
+        </p>
+        <ul>
+          <li>
+            <strong>Delete one robot and its trips yourself:</strong> sign in to Mission
+            Control, find the robot in your garage, and choose Remove, then Confirm remove. The robot, its pairing,
+            and all of its trip logs and route points are deleted at once.
+          </li>
+          <li>
+            <strong>Delete your whole account:</strong> write to {mail} from the address you
+            sign in with, subject &quot;Delete my account&quot;. I delete it within 30 days
+            and confirm by email.
+          </li>
+          <li>
+            <strong>What is deleted:</strong> your email address and sign-in records, every
+            robot you paired, and all their trip logs (GPS positions, speeds, voltages).
+          </li>
+          <li>
+            <strong>What is kept:</strong> nothing tied to you, except the email conversation
+            about the deletion, kept only as long as needed to answer (see section 7).
+            Copies in the hosting provider&apos;s backups disappear when those backups expire.
+          </li>
+        </ul>
       </LegalSection>
 
       <LegalSection id="rights" title="Your rights">
