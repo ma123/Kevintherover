@@ -17,6 +17,7 @@ const titles = [
   "Day 3: “I got a body”",
   "Day 4: “I'm moving”",
   "Day 5: “Something was waiting in the dark”",
+  "Day 6: “Full power. 0.7 km/h.”",
   "The yard",
   "Far from home (LTE)",
   "A new brain (ESP32)",
@@ -37,9 +38,9 @@ describe("milestones", () => {
       milestones.map((item) => item.title),
       titles,
     );
-    assert.ok(milestones.slice(0, 6).every((item) => item.status === "done"));
-    assert.equal(milestones[6]?.status, "in-progress");
-    assert.ok(milestones.slice(7).every((item) => item.status === "upcoming"));
+    assert.ok(milestones.slice(0, 7).every((item) => item.status === "done"));
+    assert.equal(milestones[7]?.status, "in-progress");
+    assert.ok(milestones.slice(8).every((item) => item.status === "upcoming"));
     assert.deepEqual(
       milestones.filter((item) => item.finale).map((item) => item.title),
       ["THE MISSION, live"],
@@ -68,24 +69,24 @@ describe("milestones", () => {
   });
 
   it("only counts a tape as out when it is done and playable", () => {
-    assert.equal(releasedCount(), 6);
+    assert.equal(releasedCount(), 7);
     assert.equal(
       releasedCount([{ ...milestones[0]!, youtube: null }]),
       0,
     );
     assert.equal(
-      releasedCount([{ ...milestones[6]!, youtube: "abc-def_ghi" }]),
+      releasedCount([{ ...milestones[7]!, youtube: "abc-def_ghi" }]),
       0,
     );
   });
 
   it("finds the latest tape and the next episode", () => {
     const latest = latestTape();
-    assert.equal(latest?.episode, 5);
-    assert.equal(latest?.embed, "https://www.youtube-nocookie.com/embed/g3iciWDf86g");
-    assert.equal(latest?.watch, "https://www.youtube.com/shorts/g3iciWDf86g");
+    assert.equal(latest?.episode, 6);
+    assert.equal(latest?.embed, "https://www.youtube-nocookie.com/embed/-RB1osx2C2U");
+    assert.equal(latest?.watch, "https://www.youtube.com/shorts/-RB1osx2C2U");
     assert.equal(latestTape([{ ...milestones[0]!, youtube: null }]), null);
-    assert.equal(nextEpisode()?.episode, 6);
+    assert.equal(nextEpisode()?.episode, 7);
   });
 });
 
