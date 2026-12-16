@@ -785,7 +785,7 @@ export function ArrivalEstimator() {
             min={0}
             max={CROSSING_KM}
             step={0.1}
-            hint={`Kevin's real number today: ${fmt(mission.drivenKm, 1)} km. The route drives start outdoors.`}
+            hint={`Kevin's real number today: ${fmt(mission.drivenKm, 2)} km. The route drives start outdoors.`}
           />
           <NumberField label="Metres per driving day" unit="m" value={metresPerDay} onChange={setPerDay} min={0} step={50} />
           <NumberField label="Driving days per week" value={daysPerWeek} onChange={setDays} min={0} max={7} step={1} />

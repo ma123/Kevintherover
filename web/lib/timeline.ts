@@ -92,6 +92,15 @@ export const milestones: Milestone[] = [
     vertical: true,
   },
   {
+    title: "Day 6: “Full power. 0.7 km/h.”",
+    chapter: "body",
+    status: "done",
+    note: "My first time outside. Snow, mud, and full power. Even the snow melts faster than I drive. 0.03 km down, 3.87 to go. Next time, I come prepared.",
+    when: "Dec 2026",
+    youtube: "https://www.youtube.com/shorts/-RB1osx2C2U",
+    vertical: true,
+  },
+  {
     title: "The yard",
     chapter: "body",
     status: "in-progress",
