@@ -1,5 +1,6 @@
 package dev.kevintherover.robot.drive
 
+import dev.kevintherover.robot.protocol.AutoCommand
 import dev.kevintherover.robot.protocol.DriveCommand
 import dev.kevintherover.robot.protocol.MicCommand
 import dev.kevintherover.robot.protocol.StopCommand
@@ -50,5 +51,16 @@ class DriveGateTest {
         old.admit(DriveCommand(20, 20, n = 500))
         // Another window takes over and counts from 1 on its own channel.
         assertTrue(DriveGate().admit(DriveCommand(20, 20, n = 1)))
+    }
+
+    @Test
+    fun aLateStartDoesNotUndoAStop() {
+        val gate = DriveGate()
+        assertTrue(gate.admit(StopCommand(n = 5)))
+        assertFalse(gate.admit(AutoCommand("start", "a", 4)))
+        assertFalse(gate.admit(AutoCommand("resume", "a", 5)))
+        assertTrue(gate.admit(AutoCommand("pause", "a", 3)))
+        assertTrue(gate.admit(AutoCommand("start", "a", 6)))
+        assertFalse(gate.admit(DriveCommand(10, 10, n = 5)))
     }
 }

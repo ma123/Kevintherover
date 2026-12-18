@@ -21,7 +21,7 @@ data class EventLine(
 @Serializable
 data class DriveLine(
     val ts: Long,
-    /** Who turns the wheels right now: "operator" or "nobody". */
+    /** Who turns the wheels right now: "operator", "auto", or "nobody". */
     val by: String,
     val link: Boolean,
     /** The wheels asked for, -100..100. */
@@ -33,6 +33,9 @@ data class DriveLine(
     val ble: String? = null,
     val motorMv: Int? = null,
     val heading: Double? = null,
+    /** The heading Auto steers by and the one it holds. Not from north: see PhoneSensors.steering. */
+    val yaw: Double? = null,
+    val yawWant: Double? = null,
     val pitch: Double? = null,
     val roll: Double? = null,
     val bump: Boolean? = null,

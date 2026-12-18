@@ -1,5 +1,6 @@
 package dev.kevintherover.robot.drive
 
+import dev.kevintherover.robot.protocol.AutoCommand
 import dev.kevintherover.robot.protocol.DriveCommand
 import dev.kevintherover.robot.protocol.OperatorCommand
 import dev.kevintherover.robot.protocol.StopCommand
@@ -28,6 +29,12 @@ class DriveGate {
                 if (n <= newest) return false
                 newest = n
                 return true
+            }
+            is AutoCommand -> {
+                // Like a drive: a late start must not undo a stop. A pause only ever helps.
+                val late = command.n <= newest
+                if (!late) newest = command.n
+                return !late || command.action == "pause"
             }
             else -> return true
         }

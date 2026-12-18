@@ -6,6 +6,7 @@ import {
   DRIVE_HZ,
   STOP_REPEATS,
   parseRobotMessage,
+  type AutoSample,
   type CameraFacing,
   type OperatorCommand,
   type PowerCommand,
@@ -23,6 +24,14 @@ import { emptySnapshot, type ConnectionSnapshot } from "@/lib/rtc/snapshot";
 const ANSWER_TIMEOUT_MS = 15_000;
 /** A robot busy with another window is asked again this often, in case that window left. */
 const BUSY_RETRY_MS = 15_000;
+
+/** A request for Auto is repeated this often, and given up after this many times. */
+const AUTO_REPEAT_MS = 250;
+const AUTO_TRIES = 12;
+/** "Still here" while Kevin drives himself; he pauses after 2 s without it. */
+const WATCH_MS = 500;
+
+export type AutoRequest = { action: "start"; speed: number; seconds: number } | { action: "pause" | "resume" };
 
 type Listener = (snapshot: ConnectionSnapshot) => void;
 
@@ -58,6 +67,9 @@ export class RobotConnection {
   private stopTimer: ReturnType<typeof setInterval> | null = null;
   /** Number of the last drive or stop sent, so the phone can drop one that arrives late. */
   private sequence = 0;
+  private autoTimer: ReturnType<typeof setInterval> | null = null;
+  private autoId: string | null = null;
+  private watchTimer: ReturnType<typeof setInterval> | null = null;
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private answerTimer: ReturnType<typeof setTimeout> | null = null;
   private failCount = 0;
@@ -167,20 +179,97 @@ export class RobotConnection {
   drive(left: number, right: number): void {
     // The operator drives again: a stop still repeating would cut the new drive.
     this.clearStopRepeats();
+    // Taking the controls also takes back a request for Auto still on its way.
+    this.endAutoAsk(null);
     this.sendCommand({ t: "drive", l: left, r: right, n: this.nextSequence() });
   }
 
   /** Sends stop now and again on the next drive ticks, in case a packet is lost. */
   stop(): void {
+    this.endAutoAsk(null);
+    this.repeatStop(false);
+  }
+
+  /** The operator let go of the controls. Ends their drive; Auto goes on. */
+  release(): void {
+    // A real stop still on its way must not turn into a soft one.
+    if (this.stopTimer) return;
+    this.repeatStop(true);
+  }
+
+  private repeatStop(soft: boolean): void {
     this.clearStopRepeats();
-    this.sendCommand({ t: "stop", n: this.nextSequence() });
+    const send = () =>
+      this.sendCommand(
+        soft ? { t: "stop", n: this.nextSequence(), soft: true } : { t: "stop", n: this.nextSequence() },
+      );
+    send();
     let left = STOP_REPEATS - 1;
     if (left <= 0) return;
     this.stopTimer = setInterval(() => {
-      this.sendCommand({ t: "stop", n: this.nextSequence() });
+      send();
       left -= 1;
       if (left <= 0) this.clearStopRepeats();
     }, 1000 / DRIVE_HZ);
+  }
+
+  /**
+   * Asks for Auto, a pause, or going on. The channel can lose it, so it is repeated with
+   * the same id until the phone answers. Every repeat has a new number: a stop pressed
+   * meanwhile is always newer than what was sent before it, and ends the repeating.
+   */
+  auto(request: AutoRequest): void {
+    if (this.snapshot.link !== "live") return;
+    this.endAutoAsk("waiting");
+    this.clearStopRepeats();
+    const id = crypto.randomUUID();
+    this.autoId = id;
+    this.trace(`auto ${request.action}`);
+    let tries = 0;
+    const send = () => {
+      if (tries >= AUTO_TRIES) {
+        this.endAutoAsk("failed");
+        // It may still have arrived, with only the answers lost. Nobody knows: stop.
+        if (request.action !== "pause") this.repeatStop(false);
+        return;
+      }
+      tries += 1;
+      const n = this.nextSequence();
+      this.sendCommand(
+        request.action === "start"
+          ? { t: "auto", action: "start", id, n, speed: request.speed, seconds: request.seconds }
+          : { t: "auto", action: request.action, id, n },
+      );
+    };
+    this.autoTimer = setInterval(send, AUTO_REPEAT_MS);
+    send();
+  }
+
+  private endAutoAsk(result: ConnectionSnapshot["autoAsk"]): void {
+    if (this.autoTimer) clearInterval(this.autoTimer);
+    this.autoTimer = null;
+    this.autoId = null;
+    if (this.snapshot.autoAsk !== result) this.publish({ autoAsk: result });
+  }
+
+  private onAuto(sample: AutoSample): void {
+    // The channel does not keep the order: an older state must not come back.
+    const known = this.snapshot.auto;
+    if (known && sample.rev < known.rev) return;
+    if (this.autoId && sample.id === this.autoId) this.endAutoAsk(null);
+    this.publish({ auto: sample });
+    if (sample.mode === "auto") {
+      // Also on every message, not only by the timer: a hidden tab's timers are slowed down.
+      this.sendCommand({ t: "watch" });
+      this.watchTimer ??= setInterval(() => this.sendCommand({ t: "watch" }), WATCH_MS);
+    } else {
+      this.stopWatch();
+    }
+  }
+
+  private stopWatch(): void {
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchTimer = null;
   }
 
   async attachMic(track: MediaStreamTrack | null): Promise<void> {
@@ -432,6 +521,11 @@ export class RobotConnection {
     if (!message) return;
     if (message.t === "telemetry") {
       this.publish({ telemetry: message });
+      if (message.auto) this.onAuto(message.auto);
+      return;
+    }
+    if (message.t === "auto") {
+      this.onAuto(message.auto);
       return;
     }
     if (message.t === "event") {
@@ -483,6 +577,8 @@ export class RobotConnection {
     this.clearReconnect();
     this.stopPing();
     this.clearStopRepeats();
+    this.endAutoAsk(null);
+    this.stopWatch();
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer);
     this.disconnectTimer = null;
     if (this.answerTimer) clearTimeout(this.answerTimer);
@@ -503,7 +599,7 @@ export class RobotConnection {
     this.pipStream = new MediaStream();
     this.pipSlot = null;
     this.candidates.reset();
-    this.publish({ stream: null, pip: null });
+    this.publish({ stream: null, pip: null, auto: null });
   }
 
   private sendCommand(command: OperatorCommand): void {

@@ -79,6 +79,7 @@ fun faceFor(expression: Expression): FaceSpec = when (expression) {
         right = EyeStyle.Arc, smile = 1.25f, mouthW = 1.15f, cheeks = 0.75f, blinks = false,
     )
     Expression.Focused -> FaceSpec(eyeH = 1.0f, smile = 0.45f, mouthW = 0.8f, cheeks = 0.45f)
+    Expression.Autopilot -> FaceSpec(eyeW = 1.35f, eyeH = 1.35f, smile = 0.8f, mouthW = 0.7f, cheeks = 0.7f)
     Expression.Excited -> FaceSpec(eyeW = 1.1f, eyeH = 2.0f, mouth = MouthStyle.Open, open = 1f, cheeks = 0.7f)
     Expression.Talking -> FaceSpec(mouth = MouthStyle.Oval, open = 0.6f, cheeks = 0.55f)
     Expression.Listening -> FaceSpec(tilt = -9f, eyeH = 1.75f, smile = 0.5f, mouthW = 0.55f, cheeks = 0.5f)

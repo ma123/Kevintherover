@@ -16,6 +16,7 @@ import dev.kevintherover.robot.net.IceException
 import dev.kevintherover.robot.net.fetchIceServers
 import dev.kevintherover.robot.net.stunFallback
 import dev.kevintherover.robot.protocol.AnswerSignal
+import dev.kevintherover.robot.protocol.AutoSample
 import dev.kevintherover.robot.protocol.ByeSignal
 import dev.kevintherover.robot.protocol.CandidateSignal
 import dev.kevintherover.robot.protocol.DATA_CHANNEL_LABEL
@@ -23,6 +24,7 @@ import dev.kevintherover.robot.protocol.MediaSample
 import dev.kevintherover.robot.protocol.OfferSignal
 import dev.kevintherover.robot.protocol.OperatorCommand
 import dev.kevintherover.robot.protocol.SignalMessage
+import dev.kevintherover.robot.protocol.autoJson
 import dev.kevintherover.robot.protocol.eventJson
 import dev.kevintherover.robot.protocol.parseOperatorCommand
 import dev.kevintherover.robot.protocol.pongJson
@@ -241,7 +243,7 @@ class RobotCall(
                 if (message.session == session && message.session != replacedSession) {
                     onBye()
                     hangup(sendBye = false)
-                    onCommand(dev.kevintherover.robot.protocol.StopCommand())
+                    onCommand(dev.kevintherover.robot.protocol.StopCommand(soft = true))
                     setLink(false)
                 }
             }
@@ -263,7 +265,7 @@ class RobotCall(
                     if (ticket == generation.get()) {
                         releasePeer()
                         setLink(false)
-                        onCommand(dev.kevintherover.robot.protocol.StopCommand())
+                        onCommand(dev.kevintherover.robot.protocol.StopCommand(soft = true))
                     }
                 }
             }
@@ -271,6 +273,8 @@ class RobotCall(
     }
 
     fun sendTelemetry(message: TelemetryMessage) = sendJson(telemetryJson(message).toString())
+
+    fun sendAuto(sample: AutoSample) = sendJson(autoJson(sample).toString())
 
     fun sendEvent(kind: String) = sendJson(eventJson(kind).toString())
 
@@ -498,7 +502,7 @@ class RobotCall(
                 else -> Unit
             }
             if (state == PeerConnection.IceConnectionState.FAILED) {
-                onCommand(dev.kevintherover.robot.protocol.StopCommand())
+                onCommand(dev.kevintherover.robot.protocol.StopCommand(soft = true))
                 setLink(false)
             }
         }
@@ -550,7 +554,7 @@ class RobotCall(
             when (incoming.state()) {
                 DataChannel.State.OPEN -> setLink(true)
                 DataChannel.State.CLOSED, DataChannel.State.CLOSING -> {
-                    onCommand(dev.kevintherover.robot.protocol.StopCommand())
+                    onCommand(dev.kevintherover.robot.protocol.StopCommand(soft = true))
                     setLink(false)
                 }
                 else -> Unit

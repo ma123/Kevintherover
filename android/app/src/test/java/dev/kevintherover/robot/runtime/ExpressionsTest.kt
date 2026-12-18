@@ -16,6 +16,14 @@ class ExpressionsTest {
     }
 
     @Test
+    fun drivingHimselfHasAFaceOfItsOwn() {
+        assertEquals(Expression.Autopilot, chooseExpression(live.copy(auto = true, speed = 40, talking = true)))
+        assertEquals(Expression.Autopilot, chooseExpression(live.copy(auto = true)))
+        assertEquals(Expression.Scared, chooseExpression(live.copy(auto = true, bumped = true)))
+        assertTrue(faceFor(Expression.Autopilot) != faceFor(Expression.Focused))
+    }
+
+    @Test
     fun greetingThenTalkingThenDriving() {
         assertEquals(Expression.Hello, chooseExpression(live.copy(greeting = true, talking = true, speed = 100)))
         assertEquals(Expression.Talking, chooseExpression(live.copy(talking = true, speed = 100)))

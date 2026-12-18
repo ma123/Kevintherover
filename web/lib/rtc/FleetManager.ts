@@ -2,7 +2,7 @@ import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
 import type { IceServer } from "@/lib/ice";
 import type { LogProgress } from "@/lib/log-transfer";
 import type { LogDownload } from "@/lib/rtc/log-download";
-import { RobotConnection } from "@/lib/rtc/RobotConnection";
+import { RobotConnection, type AutoRequest } from "@/lib/rtc/RobotConnection";
 import type { SignalingPort } from "@/lib/rtc/port";
 import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
 
@@ -64,6 +64,18 @@ export class FleetManager {
   drive(left: number, right: number): void {
     if (!this.selected) return;
     this.connections.get(this.selected)?.drive(left, right);
+  }
+
+  /** The operator let go of the controls. A robot driving itself goes on. */
+  releaseSelected(): void {
+    if (!this.selected) return;
+    this.connections.get(this.selected)?.release();
+  }
+
+  /** Only the robot on stage: whoever starts Auto has to see where it goes. */
+  auto(request: AutoRequest): void {
+    if (!this.selected) return;
+    this.connections.get(this.selected)?.auto(request);
   }
 
   stopSelected(): void {

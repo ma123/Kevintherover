@@ -152,6 +152,44 @@ Operator commands:
 
 A connected HM-10 does not advertise, so mission control also lists boards that other robots of the fleet report as `board.id`. Taking one, or swapping boards between two robots, sends `board_release` to the robot holding it, waits 1.5 s, then sends `board` to the new one.
 
+## Auto
+
+The phone decides who turns the wheels (`Pilot.kt`): stop first, then the safety checks, then the operator, then Kevin himself. Auto so far does one thing: drive straight ahead for a set time, holding the heading with the gyroscope. It sees no obstacles.
+
+```json
+{ "t": "auto", "action": "start", "id": "<uuid>", "n": 43, "speed": 40, "seconds": 10 }
+{ "t": "auto", "action": "pause", "id": "<uuid>", "n": 44 }
+{ "t": "auto", "action": "resume", "id": "<uuid>", "n": 45 }
+{ "t": "stop", "n": 46, "soft": true }
+{ "t": "watch" }
+```
+
+- `id` is one press. Mission control repeats the request every 250 ms, with the same `id` and a new `n`, until the phone answers with that `id`; after 3 s it gives up and sends a stop. The phone acts on an `id` once.
+- `n` is counted together with drive and stop. A start or resume whose `n` is not above the newest is dropped, so a late start never undoes a stop. A pause always passes.
+- `speed` is 10 to 60 percent, `seconds` at most 30; the phone cuts anything above.
+- `soft` on a stop means the operator let go of the controls or the tab lost focus. It ends their own drive only. A stop without it (Space, button A, STOP ALL, another robot on stage) ends Auto and its task. An older phone ignores the word and stops.
+- `watch` goes out twice a second and after every state while `mode` is `auto`. With no message at all for 2 s the phone pauses.
+
+The phone sends its state at every change, and in telemetry as `auto` (left out in camera mode; an older app never sends it, and mission control then shows no Auto):
+
+```json
+{ "t": "auto", "auto": { "mode": "paused", "rev": 12, "reason": "bump", "id": "<uuid>", "canResume": true, "secondsLeft": 6 } }
+```
+
+`mode` is `manual`, `auto`, or `paused`. `rev` rises with every change; an older one is ignored. After a start or resume Kevin waits 2 s, beeps, and shows his round-eyed face. Any non-zero drive takes over at once (`manual`, `taken_over`). He never returns to Auto by himself: `resume` goes on straight ahead from where he then stands, for the time that was left.
+
+| `reason` | Meaning |
+| --- | --- |
+| `taken_over`, `stopped`, `asked`, `done` | the operator drove, stopped, or paused; the time is over |
+| `link` | the call dropped, or 2 s of silence |
+| `board` | the motor board is not connected |
+| `tilt` | fallen over, or leaning 25° from how he stood at the start for 0.3 s |
+| `bump` | a hard knock |
+| `sensor` | no heading newer than 0.3 s |
+| `off_course` | 45° off the heading for 1.5 s: spinning or stuck |
+| `battery`, `hot` | phone under 10 % and not charging, or in thermal state `severe` |
+| `driving` | refused: the operator is driving right now |
+
 ## Logs
 
 Mission control downloads the phone's logs over the live call. It opens a second data channel named `logs`, ordered and reliable (the `control` channel drops lost messages, a file may not), and sends one request. No new offer is needed. A phone with an older app ignores the channel; mission control gives up after 10 s.
@@ -178,10 +216,10 @@ The zip has `about.txt` and the files from the app's private `files/logs`, oldes
 | File | One line is | Written |
 | --- | --- | --- |
 | `events-<utc>.jsonl` | `ts`, `level` (`i`, `w`, `e`), `tag`, `text`, `error` | every log call of the app: link, stops, the 500 ms watchdog, board and sensor events, a status line a minute, why the app ended last time |
-| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
+| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `yaw`, `yawWant`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
 | `crash-<utc>.txt` | a stack trace | when the app crashes |
 
-`by` is who turns the wheels: `operator` or `nobody`. `l`/`r` are what was asked for, `sent` the last line Bluetooth took for the board, `sentAgoMs` how long before. A missing reading is left out. Sign-in tokens, keys, and pairing codes are taken out before a line is written. The same zip, for the last 7 days, comes from Share logs on the phone's screen.
+`by` is who turns the wheels: `operator`, `auto`, or `nobody`. `yaw` and `yawWant` are the heading Auto steers by and the one it holds; they come from the gyroscope, so their zero is not north. `l`/`r` are what was asked for, `sent` the last line Bluetooth took for the board, `sentAgoMs` how long before. A missing reading is left out. Sign-in tokens, keys, and pairing codes are taken out before a line is written. The same zip, for the last 7 days, comes from Share logs on the phone's screen.
 
 ## BLE
 
@@ -206,7 +244,7 @@ B <mV>       motor battery, 1 Hz  example: B 7600
 
 1. The board stops the motors if no command arrives for 400 ms. The Nano sketch is `firmware/arduino-hm10/arduino-hm10.ino`.
 2. The phone writes to the board at 20 Hz. If no drive arrives from the operator for 500 ms, it sends `S`. On data-channel close, ICE failure, or `bye`, it sends `S` immediately.
-3. The browser sends stop to the selected robot on window blur, a hidden tab, joystick release, or gamepad disconnect. Stop also happens on Space. STOP ALL (and Esc) stops every connected robot. The control channel does not retransmit, so every stop is sent 3 times, 50 ms apart; a drive in between cancels the rest. Each drive and stop carries `n`, a number that rises with every one the window sends. The phone keeps the newest `n` seen on the current control channel and drops a drive whose `n` is not above it, so a drive delivered after a newer stop does not start the wheels again. A stop always passes. A command without `n` (an older web app) passes too.
+3. The browser sends a soft stop to the selected robot on window blur, a hidden tab, joystick release, or gamepad disconnect (see Auto). A full stop happens on Space and gamepad button A. STOP ALL (and Esc) stops every connected robot. The control channel does not retransmit, so every stop is sent 3 times, 50 ms apart; a drive in between cancels the rest. Each drive and stop carries `n`, a number that rises with every one the window sends. The phone keeps the newest `n` seen on the current control channel and drops a drive whose `n` is not above it, so a drive delivered after a newer stop does not start the wheels again. A stop always passes. A command without `n` (an older web app) passes too.
 
 ## Call lifetime
 

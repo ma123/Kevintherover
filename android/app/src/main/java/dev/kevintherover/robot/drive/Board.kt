@@ -1,7 +1,5 @@
 package dev.kevintherover.robot.drive
 
-import dev.kevintherover.robot.protocol.DRIVE_WATCHDOG_MS
-
 /** ASCII lines for the motor board. Each line is at most 20 bytes and ends in a newline. */
 
 const val STOP_LINE = "S\n"
@@ -9,11 +7,6 @@ const val STOP_LINE = "S\n"
 fun driveLine(left: Int, right: Int): String {
     val line = "D ${left.coerceIn(-100, 100)} ${right.coerceIn(-100, 100)}\n"
     return if (line.toByteArray(Charsets.US_ASCII).size <= 20) line else STOP_LINE
-}
-
-fun boardLine(linkLive: Boolean, lastDriveAtMs: Long, nowMs: Long, left: Int, right: Int): String {
-    if (!linkLive || nowMs - lastDriveAtMs > DRIVE_WATCHDOG_MS) return STOP_LINE
-    return driveLine(left, right)
 }
 
 /** A drive line is repeated this often, well inside the board's 400 ms watchdog. */

@@ -52,6 +52,12 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
     @Volatile private var pitch = 0.0
     @Volatile private var roll = 0.0
     @Volatile private var haveMotion = false
+    /** Heading for steering and when it was read (elapsedRealtime). See [steering]. */
+    @Volatile private var yaw: Pair<Double, Long>? = null
+    private var gyroYaw = false
+    private val yawRotation = FloatArray(9)
+    private val yawUpright = FloatArray(9)
+    private val yawOrientation = FloatArray(3)
     @Volatile private var flipped = false
     private var wasFlipped = false
     @Volatile private var lastBumpAt = 0L
@@ -82,6 +88,9 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
         sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, handler)
         }
+        val gyro = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+        gyroYaw = gyro != null && sensors.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME, handler)
+        if (!gyroYaw) Log.w(TAG, "no gyroscope heading, Auto steers by the compass")
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, handler)
         }
@@ -120,6 +129,19 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
 
     /** Only what the phone already holds in memory: cheap enough for the drive log, 10 times a second. */
     fun position(): SensorSnapshot = SensorSnapshot(gps = gpsSample(), motion = motionSample())
+
+    /**
+     * Which way he points, for holding a line: from the gyroscope, because the motors next
+     * to the phone bend the compass. Its zero is not north and drifts slowly, so it is only
+     * good for "keep going straight". Null when the last reading is old.
+     */
+    fun steering(): Double? {
+        val (degrees, at) = yaw ?: return null
+        return degrees.takeIf { SystemClock.elapsedRealtime() - at <= YAW_MAX_AGE_MS }
+    }
+
+    /** When the last bump was (elapsedRealtime), 0 for never. */
+    val bumpAt: Long get() = lastBumpAt
 
     private fun gpsSample(): GpsFix? = location?.let { fix ->
         val ageMs = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000
@@ -166,10 +188,17 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
                 pitch = Math.toDegrees(orientation[1].toDouble())
                 roll = Math.toDegrees(orientation[2].toDouble())
                 haveMotion = true
+                if (!gyroYaw) yaw = heading to SystemClock.elapsedRealtime()
                 val nowFlipped = fallenOver(pitch, roll)
                 if (nowFlipped && !wasFlipped) onEvent?.invoke("flipped")
                 wasFlipped = nowFlipped
                 flipped = nowFlipped
+            }
+            Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                SensorManager.getRotationMatrixFromVector(yawRotation, event.values)
+                SensorManager.remapCoordinateSystem(yawRotation, SensorManager.AXIS_X, SensorManager.AXIS_Z, yawUpright)
+                SensorManager.getOrientation(yawUpright, yawOrientation)
+                yaw = compassDegrees(Math.toDegrees(yawOrientation[0].toDouble())) to SystemClock.elapsedRealtime()
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 val magnitude = sqrt(
@@ -316,5 +345,6 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
 
     private companion object {
         const val TAG = "Kevin"
+        const val YAW_MAX_AGE_MS = 300L
     }
 }

@@ -100,7 +100,21 @@ export function isRobotMode(value: unknown): value is RobotMode {
  * phone ignores it, and a phone gets none from an older web app.
  */
 export type DriveCommand = { t: "drive"; l: number; r: number; n?: number };
-export type StopCommand = { t: "stop"; n?: number };
+/**
+ * soft: the operator only let go of the controls, or the tab lost focus. It ends their own
+ * drive, not Auto. An older phone ignores the word and stops, as before.
+ */
+export type StopCommand = { t: "stop"; n?: number; soft?: true };
+export type AutoAction = "start" | "pause" | "resume";
+/**
+ * id: one per press, sent again until the phone answers with it. n: numbered together with
+ * drive and stop, so a start that arrives after a newer stop is dropped.
+ */
+export type AutoCommand =
+  | { t: "auto"; action: "start"; id: string; n: number; speed: number; seconds: number }
+  | { t: "auto"; action: "pause" | "resume"; id: string; n: number };
+/** Still here. The phone pauses Auto after 2 s without a word. */
+export type WatchCommand = { t: "watch" };
 export type CamCommand = { t: "cam"; facing: CameraFacing };
 export type QualityCommand = { t: "quality"; level: QualityLevel };
 export type MicCommand = { t: "mic"; on: boolean };
@@ -117,6 +131,8 @@ export type BoardReleaseCommand = { t: "board_release" };
 export type OperatorCommand =
   | DriveCommand
   | StopCommand
+  | AutoCommand
+  | WatchCommand
   | CamCommand
   | QualityCommand
   | MicCommand
@@ -190,6 +206,23 @@ export type MediaSample = {
   lossPct: number;
 };
 
+export type AutoMode = "manual" | "auto" | "paused";
+
+/** Who drives. The phone decides; mission control asks and shows. */
+export type AutoSample = {
+  mode: AutoMode;
+  /** Rises with every change: the channel does not keep the order. */
+  rev: number;
+  /** Why it is in this mode, or why the last request was refused. See autoReason. */
+  reason?: string;
+  /** The last request the phone answered. */
+  id?: string;
+  canResume: boolean;
+  secondsLeft: number;
+};
+
+export type AutoMessage = { t: "auto"; auto: AutoSample };
+
 export type TelemetryMessage = {
   t: "telemetry";
   ts: number;
@@ -200,12 +233,14 @@ export type TelemetryMessage = {
   env?: EnvSample;
   board?: BoardSample;
   media?: MediaSample;
+  /** Left out by an older app, and in camera mode. */
+  auto?: AutoSample;
   uptimeS?: number;
 };
 
 export type PongMessage = { t: "pong"; ts: number };
 export type EventMessage = { t: "event"; kind: EventKind };
-export type RobotMessage = TelemetryMessage | PongMessage | EventMessage;
+export type RobotMessage = TelemetryMessage | AutoMessage | PongMessage | EventMessage;
 
 export function robotChannelTopic(robotId: string): string {
   return `robot:${robotId}`;
@@ -302,7 +337,19 @@ export function parseSignal(value: unknown): SignalMessage | null {
 
 export function parseOperatorCommand(value: unknown): OperatorCommand | null {
   if (!isRecord(value)) return null;
-  if (value.t === "stop") return { t: "stop" };
+  if (value.t === "stop") return value.soft === true ? { t: "stop", soft: true } : { t: "stop" };
+  if (value.t === "watch") return { t: "watch" };
+  if (value.t === "auto") {
+    const action = oneOf(value.action, ["start", "pause", "resume"] as const);
+    const id = text(value.id);
+    const n = num(value.n);
+    if (!action || !id || n === null) return null;
+    if (action !== "start") return { t: "auto", action, id, n };
+    const speed = num(value.speed);
+    const seconds = num(value.seconds);
+    if (speed === null || seconds === null || speed < 1 || seconds < 1) return null;
+    return { t: "auto", action, id, n, speed: clampDrive(speed), seconds };
+  }
   if (value.t === "drive") {
     const l = num(value.l);
     const r = num(value.r);
@@ -462,6 +509,24 @@ function mediaOf(value: unknown): MediaSample | undefined {
   return sample;
 }
 
+function autoOf(value: unknown): AutoSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const mode = oneOf(value.mode, ["manual", "auto", "paused"] as const);
+  const rev = num(value.rev);
+  if (!mode || rev === null) return undefined;
+  const sample: AutoSample = {
+    mode,
+    rev,
+    canResume: value.canResume === true,
+    secondsLeft: Math.max(0, num(value.secondsLeft) ?? 0),
+  };
+  const reason = text(value.reason);
+  const id = text(value.id);
+  if (reason) sample.reason = reason;
+  if (id) sample.id = id;
+  return sample;
+}
+
 export function parseRobotMessage(value: unknown): RobotMessage | null {
   if (!isRecord(value)) return null;
   if (value.t === "pong") {
@@ -478,6 +543,10 @@ export function parseRobotMessage(value: unknown): RobotMessage | null {
       "low_battery",
     ] as const);
     return kind ? { t: "event", kind } : null;
+  }
+  if (value.t === "auto") {
+    const auto = autoOf(value.auto);
+    return auto ? { t: "auto", auto } : null;
   }
   if (value.t !== "telemetry") return null;
   const ts = num(value.ts);
@@ -498,6 +567,8 @@ export function parseRobotMessage(value: unknown): RobotMessage | null {
   if (env) message.env = env;
   if (board) message.board = board;
   if (media) message.media = media;
+  const auto = autoOf(value.auto);
+  if (auto) message.auto = auto;
   if (uptimeS !== null && value.uptimeS !== undefined) message.uptimeS = uptimeS;
   return message;
 }
