@@ -209,6 +209,7 @@ private fun CameraStatusPage(state: UiState, title: String, detail: String, acce
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         )
+        ShareLogs(color = Muted, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 

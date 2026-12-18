@@ -12,12 +12,12 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.kevintherover.robot.KevinApp
 import dev.kevintherover.robot.R
 import dev.kevintherover.robot.boot.Comeback
+import dev.kevintherover.robot.log.Log
 
 class RobotService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

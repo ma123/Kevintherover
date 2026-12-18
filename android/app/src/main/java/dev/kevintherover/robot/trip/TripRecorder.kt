@@ -1,6 +1,6 @@
 package dev.kevintherover.robot.trip
 
-import android.util.Log
+import dev.kevintherover.robot.log.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

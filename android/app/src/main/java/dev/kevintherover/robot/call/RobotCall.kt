@@ -7,7 +7,11 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
-import android.util.Log
+import dev.kevintherover.robot.log.LOGS_CHANNEL_LABEL
+import dev.kevintherover.robot.log.Log
+import dev.kevintherover.robot.log.LogPipe
+import dev.kevintherover.robot.log.parseLogRequest
+import dev.kevintherover.robot.log.sendLogs
 import dev.kevintherover.robot.net.IceException
 import dev.kevintherover.robot.net.fetchIceServers
 import dev.kevintherover.robot.net.stunFallback
@@ -38,6 +42,8 @@ import dev.kevintherover.robot.watch.MotionDetector
 import dev.kevintherover.robot.watch.WatchFrames
 import dev.kevintherover.robot.watch.lumaGrid
 import dev.kevintherover.robot.watch.watchSize
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +79,7 @@ import org.webrtc.VideoSink
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
@@ -105,6 +112,10 @@ class RobotCall(
     private val watchFrames: WatchFrames? = null,
     /** Camera mode: the picture has gone dark and flat, as if the lens were covered. */
     private val onCovered: () -> Unit = {},
+    /** Packs the phone's logs of the last hours (null: all); null when there are none. */
+    private val exportLogs: suspend (Int?) -> File? = { null },
+    /** The wheels turn: a log download waits. */
+    private val driving: () -> Boolean = { false },
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -117,6 +128,8 @@ class RobotCall(
     private var audioModule: JavaAudioDeviceModule? = null
     private var pc: PeerConnection? = null
     private var channel: DataChannel? = null
+    /** Log downloads, one at a time. Touched under the mutex only. */
+    private var logDownload: LogDownload? = null
     @Volatile private var session: String? = null
     /** True while an operator's control channel is open: a second window gets "busy". */
     @Volatile private var live = false
@@ -507,7 +520,19 @@ class RobotCall(
         override fun onAddStream(stream: org.webrtc.MediaStream?) = Unit
         override fun onRemoveStream(stream: org.webrtc.MediaStream?) = Unit
         override fun onDataChannel(incoming: DataChannel?) {
-            if (incoming == null || incoming.label() != DATA_CHANNEL_LABEL || session != sessionId) return
+            if (incoming == null || session != sessionId) return
+            if (incoming.label() == LOGS_CHANNEL_LABEL) {
+                // Off WebRTC's own thread: replacing a running download waits for its last send.
+                scope.launch {
+                    mutex.withLock {
+                        if (session != sessionId) return@withLock
+                        logDownload?.close()
+                        logDownload = LogDownload(incoming).also { incoming.registerObserver(it) }
+                    }
+                }
+                return
+            }
+            if (incoming.label() != DATA_CHANNEL_LABEL) return
             channel = incoming
             incoming.registerObserver(dataObserver(incoming))
         }
@@ -555,6 +580,63 @@ class RobotCall(
                 else -> Unit
             }
             onCommand(command)
+        }
+    }
+
+    /**
+     * Mission control opened a "logs" channel: it asks once, the phone sends one zip. A
+     * channel of its own, because control drops lost messages and a file may not.
+     */
+    private inner class LogDownload(private val channel: DataChannel) : DataChannel.Observer, LogPipe {
+        /**
+         * Held while calling into the channel, so [close] never pulls it away mid-call. The
+         * observer callbacks below run on WebRTC's thread, which those calls wait for:
+         * they must not take it.
+         */
+        private val lock = Any()
+        private var closed = false
+        @Volatile private var job: Job? = null
+
+        override fun onBufferedAmountChange(previousAmount: Long) = Unit
+        override fun onStateChange() {
+            // The operator cancelled, or has the whole file.
+            job?.let { if (channel.state() != DataChannel.State.OPEN) it.cancel() }
+        }
+        override fun onMessage(buffer: DataChannel.Buffer?) {
+            if (buffer == null || job != null) return
+            val bytes = ByteArray(buffer.data.remaining())
+            buffer.data.get(bytes)
+            val request = parseLogRequest(bytes.toString(Charsets.UTF_8)) ?: return
+            Log.i(TAG, "log download: ${request.hours?.let { "last $it h" } ?: "everything"}")
+            job = scope.launch(Dispatchers.IO) {
+                try {
+                    sendLogs(this@LogDownload, request, driving, exportLogs)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.e(TAG, "log download failed", error)
+                    text("{\"t\":\"logs_error\",\"reason\":\"failed\"}")
+                }
+            }
+        }
+
+        override fun text(message: String): Boolean = send(message.toByteArray(Charsets.UTF_8), binary = false)
+        override fun bytes(chunk: ByteArray): Boolean = send(chunk, binary = true)
+        override fun buffered(): Long = synchronized(lock) { if (closed) 0L else channel.bufferedAmount() }
+
+        private fun send(bytes: ByteArray, binary: Boolean): Boolean = synchronized(lock) {
+            !closed && channel.state() == DataChannel.State.OPEN &&
+                channel.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), binary))
+        }
+
+        fun close() {
+            job?.cancel()
+            synchronized(lock) {
+                if (closed) return
+                closed = true
+                channel.unregisterObserver()
+                channel.close()
+            }
         }
     }
 
@@ -986,6 +1068,8 @@ class RobotCall(
         detachCallWatch()
         val lampWasOn = torchOn
         torchOn = false
+        logDownload?.close()
+        logDownload = null
         channel?.unregisterObserver()
         channel?.close()
         channel = null

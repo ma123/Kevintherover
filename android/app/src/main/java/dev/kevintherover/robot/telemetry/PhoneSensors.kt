@@ -20,12 +20,12 @@ import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
-import android.util.Log
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.wifi.WifiManager
+import dev.kevintherover.robot.log.Log
 import dev.kevintherover.robot.protocol.EnvSample
 import dev.kevintherover.robot.protocol.GpsFix
 import dev.kevintherover.robot.protocol.MotionSample
@@ -118,28 +118,35 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
         runCatching { locations.unregisterGnssStatusCallback(gnss) }
     }
 
+    /** Only what the phone already holds in memory: cheap enough for the drive log, 10 times a second. */
+    fun position(): SensorSnapshot = SensorSnapshot(gps = gpsSample(), motion = motionSample())
+
+    private fun gpsSample(): GpsFix? = location?.let { fix ->
+        val ageMs = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000
+        GpsFix(
+            lat = fix.latitude,
+            lon = fix.longitude,
+            alt = if (fix.hasAltitude()) fix.altitude else 0.0,
+            acc = if (fix.hasAccuracy()) fix.accuracy.toDouble() else 0.0,
+            speed = if (fix.hasSpeed()) fix.speed.toDouble() else 0.0,
+            bearing = if (fix.hasBearing()) fix.bearing.toDouble() else 0.0,
+            sats = satellites,
+            fix = isFreshFix(fix.provider == LocationManager.GPS_PROVIDER, ageMs),
+        )
+    }
+
+    private fun motionSample(): MotionSample? = if (haveMotion) {
+        MotionSample(heading, pitch, roll, recentBump(SystemClock.elapsedRealtime(), lastBumpAt), flipped)
+    } else {
+        null
+    }
+
     fun snapshot(): SensorSnapshot {
         val luxNow = lux
         val pressureNow = pressure
         return SensorSnapshot(
-            gps = location?.let { fix ->
-                val ageMs = (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000
-                GpsFix(
-                    lat = fix.latitude,
-                    lon = fix.longitude,
-                    alt = if (fix.hasAltitude()) fix.altitude else 0.0,
-                    acc = if (fix.hasAccuracy()) fix.accuracy.toDouble() else 0.0,
-                    speed = if (fix.hasSpeed()) fix.speed.toDouble() else 0.0,
-                    bearing = if (fix.hasBearing()) fix.bearing.toDouble() else 0.0,
-                    sats = satellites,
-                    fix = isFreshFix(fix.provider == LocationManager.GPS_PROVIDER, ageMs),
-                )
-            },
-            motion = if (haveMotion) {
-                MotionSample(heading, pitch, roll, recentBump(SystemClock.elapsedRealtime(), lastBumpAt), flipped)
-            } else {
-                null
-            },
+            gps = gpsSample(),
+            motion = motionSample(),
             phone = phoneSample(),
             net = netSample(),
             env = if (luxNow != null && pressureNow != null) EnvSample(luxNow, pressureNow) else null,

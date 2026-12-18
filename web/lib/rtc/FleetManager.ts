@@ -1,5 +1,7 @@
 import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
 import type { IceServer } from "@/lib/ice";
+import type { LogProgress } from "@/lib/log-transfer";
+import type { LogDownload } from "@/lib/rtc/log-download";
 import { RobotConnection } from "@/lib/rtc/RobotConnection";
 import type { SignalingPort } from "@/lib/rtc/port";
 import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
@@ -91,6 +93,10 @@ export class FleetManager {
 
   releaseBoard(robotId: string): boolean {
     return this.connections.get(robotId)?.releaseBoard() ?? false;
+  }
+
+  downloadLogs(id: string, hours: number | null, onProgress: (progress: LogProgress) => void): LogDownload | null {
+    return this.connections.get(id)?.downloadLogs(hours, onProgress) ?? null;
   }
 
   takeOver(id: string): void {

@@ -129,6 +129,15 @@ export default function PrivacyPage() {
             makes one public.
           </li>
           <li>
+            <strong>Logs on the phone:</strong> the Kevin app also keeps its own logs, only in
+            its private storage on the phone: what it did, errors and crashes, and during a
+            drive the GPS position, tilt, and wheel commands up to 10 times a second. The
+            oldest are deleted once they reach about 200 MB. They leave the phone only when
+            someone taps Share logs on it, or when the owner downloads them in Mission
+            Control; that download goes through the encrypted call and is not stored on the
+            server. Uninstalling the app deletes them.
+          </li>
+          <li>
             <strong>Why and legal basis:</strong> to show you where your robot went and how
             it behaved. This is part of the service you asked for (Art. 6(1)(b)).
           </li>

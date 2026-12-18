@@ -9,13 +9,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import dev.kevintherover.robot.boot.Comeback
+import dev.kevintherover.robot.log.Log
 import dev.kevintherover.robot.ui.KevinScreen
 
 class MainActivity : ComponentActivity() {

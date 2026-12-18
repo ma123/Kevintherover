@@ -22,10 +22,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
-import android.util.Log
+import android.os.SystemClock
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.nextBackoffMs
 import dev.kevintherover.robot.drive.parseMotorMillivolts
+import dev.kevintherover.robot.log.Log
 import java.util.UUID
 
 private data class Profile(
@@ -75,6 +76,11 @@ class MotorBoard(context: Context) {
     private var inFlight = false
     private var writeToken = 0
     private var latest: ByteArray? = null
+
+    /** The last line Bluetooth took for the board and when (elapsedRealtime), for the drive log. */
+    @Volatile
+    var lastWrite: Pair<String, Long>? = null
+        private set
     private var attempt = 0
     private var started = false
     private var scanGeneration = 0
@@ -560,6 +566,7 @@ class MotorBoard(context: Context) {
             handler.postDelayed({ pump() }, 40)
             return
         }
+        lastWrite = next.toString(Charsets.US_ASCII).trim() to SystemClock.elapsedRealtime()
         handler.postDelayed({ finishWrite(token) }, 80)
     }
 
