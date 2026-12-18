@@ -1,4 +1,4 @@
-import type { EventMessage, TelemetryMessage } from "@/lib/protocol";
+import type { AutoSample, EventMessage, TelemetryMessage } from "@/lib/protocol";
 
 /** busy: the robot is driven from another window (or another operator). */
 export type LinkState = "offline" | "connecting" | "live" | "reconnecting" | "busy";
@@ -14,6 +14,10 @@ export type ConnectionSnapshot = {
   stream: MediaStream | null;
   /** The phone's other camera, when it can send both at once. Null otherwise. */
   pip: MediaStream | null;
+  /** Who drives. Null with no call, or from an app without Auto. */
+  auto: AutoSample | null;
+  /** A request for Auto on its way: waiting, or given up after a few seconds. */
+  autoAsk: "waiting" | "failed" | null;
   error: string | null;
   pingMs: number | null;
 };
@@ -29,6 +33,8 @@ export function emptySnapshot(robotId: string): ConnectionSnapshot {
     event: null,
     stream: null,
     pip: null,
+    auto: null,
+    autoAsk: null,
     error: null,
     pingMs: null,
   };

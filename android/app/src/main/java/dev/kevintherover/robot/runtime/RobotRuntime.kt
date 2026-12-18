@@ -2,6 +2,8 @@ package dev.kevintherover.robot.runtime
 
 import android.app.Application
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import dev.kevintherover.robot.BuildConfig
@@ -9,8 +11,13 @@ import dev.kevintherover.robot.ble.MotorBoard
 import dev.kevintherover.robot.call.RobotCall
 import dev.kevintherover.robot.call.SignalLink
 import dev.kevintherover.robot.drive.BoardPacer
+import dev.kevintherover.robot.drive.Pilot
+import dev.kevintherover.robot.drive.PilotMode
+import dev.kevintherover.robot.drive.PilotSense
+import dev.kevintherover.robot.drive.PilotStatus
 import dev.kevintherover.robot.drive.STOP_LINE
-import dev.kevintherover.robot.drive.boardLine
+import dev.kevintherover.robot.drive.Wheels
+import dev.kevintherover.robot.drive.driveLine
 import dev.kevintherover.robot.log.DriveLine
 import dev.kevintherover.robot.log.DriveLogPacer
 import dev.kevintherover.robot.log.KevinLog
@@ -20,6 +27,8 @@ import dev.kevintherover.robot.net.fetchRobotMode
 import dev.kevintherover.robot.net.batteryNow
 import dev.kevintherover.robot.net.registerDevice
 import dev.kevintherover.robot.net.sendHeartbeat
+import dev.kevintherover.robot.protocol.AutoCommand
+import dev.kevintherover.robot.protocol.AutoSample
 import dev.kevintherover.robot.protocol.BoardCommand
 import dev.kevintherover.robot.protocol.BoardReleaseCommand
 import dev.kevintherover.robot.protocol.BoardSearchCommand
@@ -29,6 +38,7 @@ import dev.kevintherover.robot.protocol.MODE_CAMERA
 import dev.kevintherover.robot.protocol.MODE_ROBOT
 import dev.kevintherover.robot.protocol.MicCommand
 import dev.kevintherover.robot.protocol.OperatorCommand
+import dev.kevintherover.robot.protocol.PhoneSample
 import dev.kevintherover.robot.protocol.POWER_AWAKE
 import dev.kevintherover.robot.protocol.POWER_STANDBY
 import dev.kevintherover.robot.protocol.StopCommand
@@ -72,6 +82,10 @@ import java.util.concurrent.Executors
  * the screen is dark, and the channel stays open so mission control can wake it.
  */
 enum class Screen { Setup, Working, Pairing, Face, Standby, Asleep }
+
+/** The status line while Auto drives. */
+const val DRIVING_MYSELF = "Driving by myself"
+
 data class UiState(
     val screen: Screen = Screen.Working,
     val expression: Expression = Expression.Sleeping,
@@ -144,10 +158,15 @@ class RobotRuntime(private val app: Application) {
     // Where the call is when no operator is connected yet; shown on the status line.
     @Volatile private var callStage: String? = null
     private var lowBatterySent = false
-    private var left = 0
-    private var right = 0
-    private var lastDriveAt = 0L
+    /** Decides who turns the wheels. Every touch under [driveLock]. */
+    private val pilot = Pilot()
     private val driveLock = Any()
+    /** What the last safety tick sent to the wheels. */
+    @Volatile private var wheelsNow = Wheels(0, 0, "nobody")
+    /** The pilot's state as mission control last heard it. Changed under [driveLock]. */
+    @Volatile private var autoSample = AutoSample(mode = "manual", rev = 0)
+    private var pilotShown = PilotStatus()
+    @Volatile private var lastPhone: PhoneSample? = null
     private val mission = Mutex()
     // Trips: written on their own IO coroutine, uploaded when there is internet.
     private val tripStore = TripStore(app.filesDir)
@@ -279,7 +298,8 @@ class RobotRuntime(private val app: Application) {
                 Log.i(TAG, "mode $mode")
                 if (missionId == null || userStopped) return@withLock
                 if (camera) {
-                    synchronized(driveLock) { lastDriveAt = 0L }
+                    synchronized(driveLock) { pilot.stop() }
+                    tellAuto()
                     trips.stop(System.currentTimeMillis(), "mode")
                     val oldBoard = board
                     board = null
@@ -477,9 +497,10 @@ class RobotRuntime(private val app: Application) {
                 if (live) lastOperatorAt = SystemClock.elapsedRealtime()
                 board?.setFast(live)
                 if (!live) {
-                    synchronized(driveLock) { lastDriveAt = 0L }
+                    synchronized(driveLock) { pilot.linkLost() }
                     board?.send(STOP_LINE)
                 }
+                tellAuto()
                 refreshFace()
             },
             onError = { text ->
@@ -536,7 +557,9 @@ class RobotRuntime(private val app: Application) {
         helloUntil = 0L
         callingUntil = 0L
         worriedUntil = 0L
-        synchronized(driveLock) { lastDriveAt = 0L }
+        synchronized(driveLock) { pilot.stop() }
+        wheelsNow = Wheels(0, 0, "nobody")
+        tellAuto()
         withContext(Dispatchers.Main) {
             board?.send(STOP_LINE)
             board?.stop()
@@ -553,13 +576,15 @@ class RobotRuntime(private val app: Application) {
         var wasDriving = false
         while (scope.isActive) {
             val now = SystemClock.elapsedRealtime()
-            val line = synchronized(driveLock) {
-                boardLine(linkLive, lastDriveAt, now, left, right)
-            }
+            val sense = pilotSense(now)
+            val (wheels, quiet) = synchronized(driveLock) { pilot.tick(sense) to pilot.operatorQuiet }
+            wheelsNow = wheels
+            val line = if (wheels.moving) driveLine(wheels.left, wheels.right) else STOP_LINE
             pacer.next(line, now)?.let { board?.send(it) }
-            val driving = line != STOP_LINE
-            // Not a stop from the operator (that clears lastDriveAt): the commands just ended.
-            if (wasDriving && !driving && linkLive && synchronized(driveLock) { lastDriveAt } != 0L) {
+            tellAuto()
+            val driving = wheels.by == "operator"
+            // Not a stop from the operator: the commands just ended.
+            if (wasDriving && wheels.by == "nobody" && linkLive && quiet) {
                 Log.w(TAG, "watchdog: no drive for $DRIVE_WATCHDOG_MS ms, wheels stopped")
             }
             wasDriving = driving
@@ -568,11 +593,79 @@ class RobotRuntime(private val app: Application) {
         }
     }
 
+    private fun pilotSense(now: Long): PilotSense {
+        val here = sensors
+        val motion = here?.position()?.motion
+        val phone = lastPhone
+        return PilotSense(
+            nowMs = now,
+            linkLive = linkLive,
+            boardReady = !cameraMode && board?.snapshot?.ble == "connected",
+            yaw = here?.steering(),
+            pitch = motion?.pitch ?: 0.0,
+            roll = motion?.roll ?: 0.0,
+            fallen = motion?.flipped == true,
+            bumpAtMs = here?.bumpAt ?: 0L,
+            batteryLow = phone != null && phone.battery < AUTO_MIN_BATTERY && !phone.charging,
+            hot = phone?.thermal == "severe",
+        )
+    }
+
+    /** After anything that can change who drives: the log, mission control, and the beeps. */
+    private fun tellAuto() {
+        val status: PilotStatus
+        val sample: AutoSample
+        val before: PilotStatus
+        synchronized(driveLock) {
+            status = pilot.status
+            before = pilotShown
+            if (status == before) return
+            pilotShown = status
+            sample = AutoSample(
+                mode = when (status.mode) {
+                    PilotMode.Manual -> "manual"
+                    PilotMode.Auto -> "auto"
+                    PilotMode.Paused -> "paused"
+                },
+                rev = autoSample.rev + 1,
+                reason = status.reason?.wire,
+                id = status.id,
+                canResume = status.canResume,
+                secondsLeft = status.secondsLeft,
+            )
+            autoSample = sample
+        }
+        call?.sendAuto(sample)
+        // The seconds count down too; that is not worth a line.
+        if (status.mode == before.mode && status.reason == before.reason && status.id == before.id) return
+        Log.i(TAG, "pilot: ${sample.mode}${sample.reason?.let { " ($it)" }.orEmpty()}, ${sample.secondsLeft} s left")
+        if (status.mode == PilotMode.Auto && before.mode != PilotMode.Auto) scope.launch { beep() }
+        refreshFace()
+    }
+
+    /** Before he drives himself, the people around him hear it. */
+    private suspend fun beep() {
+        val tone = try {
+            ToneGenerator(AudioManager.STREAM_ALARM, BEEP_VOLUME)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "no beep", error)
+            return
+        }
+        try {
+            repeat(3) {
+                if (autoSample.mode != "auto") return
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 200)
+                delay(600)
+            }
+        } finally {
+            tone.release()
+        }
+    }
+
     /** One line of the drive log when it is due. The wheels come first: this only hands it over. */
     private fun logDrive(pacer: DriveLogPacer, now: Long) {
-        val drive = currentDrive()
-        val moving = drive != null && (drive.first != 0 || drive.second != 0)
-        when (pacer.next(now, linkLive && !cameraMode, moving)) {
+        val wheels = wheelsNow
+        when (pacer.next(now, linkLive && !cameraMode, wheels.moving)) {
             DriveLogPacer.Step.Skip -> return
             DriveLogPacer.Step.End -> {
                 KevinLog.endDrive()
@@ -589,15 +682,17 @@ class RobotRuntime(private val app: Application) {
         KevinLog.drive(
             DriveLine(
                 ts = System.currentTimeMillis(),
-                by = if (drive != null) "operator" else "nobody",
+                by = wheels.by,
                 link = linkLive,
-                l = drive?.first ?: 0,
-                r = drive?.second ?: 0,
+                l = wheels.left,
+                r = wheels.right,
                 sent = sent?.first,
                 sentAgoMs = sent?.let { now - it.second },
                 ble = state?.ble,
                 motorMv = state?.motorMv?.takeIf { it > 0 },
                 heading = motion?.let { rounded(it.heading, 1) },
+                yaw = sensors?.steering()?.let { rounded(it, 1) },
+                yawWant = synchronized(driveLock) { pilot.target }?.let { rounded(it, 1) },
                 pitch = motion?.let { rounded(it.pitch, 1) },
                 roll = motion?.let { rounded(it.roll, 1) },
                 bump = motion?.bump,
@@ -637,6 +732,7 @@ class RobotRuntime(private val app: Application) {
             val boardSample = board?.snapshot
             val phone = sample?.phone
             fallen = sample?.motion?.flipped == true
+            lastPhone = phone
             // Camera mode: a phone tilted or turned away from where it was set up.
             val tilt = sample?.motion
             if (cameraMode && tilt != null) {
@@ -680,6 +776,7 @@ class RobotRuntime(private val app: Application) {
                     )
                 },
                 media = active?.media(),
+                auto = if (cameraMode) null else autoSample,
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
@@ -706,7 +803,11 @@ class RobotRuntime(private val app: Application) {
                 it.copy(
                     ble = bleLabel(boardSample?.ble ?: "off"),
                     net = netLabel(sample?.net?.type ?: "NONE"),
-                    operator = if (linkLive) "Operator here" else callStage ?: "Waiting for an operator",
+                    operator = if (autoSample.mode == "auto") {
+                        DRIVING_MYSELF
+                    } else if (linkLive) {
+                        "Operator here"
+                    } else callStage ?: "Waiting for an operator",
                     expression = expression(),
                     cameraMode = cameraMode,
                     camera = CameraInputs(
@@ -761,31 +862,50 @@ class RobotRuntime(private val app: Application) {
     }
 
     private fun onCommand(command: OperatorCommand) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(driveLock) { pilot.heard(now) }
         when (command) {
             is DriveCommand -> {
                 // Camera mode: an old mission control tab may still send drives.
                 if (cameraMode) return
                 if (currentDrive() == null) Log.i(TAG, "drive starts: ${command.l} ${command.r}")
-                synchronized(driveLock) {
-                    left = command.l
-                    right = command.r
-                    lastDriveAt = SystemClock.elapsedRealtime()
-                }
+                synchronized(driveLock) { pilot.drive(command.l, command.r, now) }
+                tellAuto()
             }
             is StopCommand -> {
                 // Every stop comes three times; only the one that stops the wheels is news.
-                if (currentDrive() != null) {
-                    Log.i(TAG, if (command.n == null) "stop: the call ended" else "stop from the operator")
+                val drove = currentDrive() != null
+                val stands = synchronized(driveLock) {
+                    if (command.soft) pilot.release() else pilot.stop()
+                    pilot.status.mode != PilotMode.Auto
                 }
-                synchronized(driveLock) { lastDriveAt = 0L }
-                board?.send(STOP_LINE)
+                if (drove && stands) Log.i(TAG, if (command.soft) "operator let go" else "stop from the operator")
+                // Letting go of the controls does not stop a Kevin that drives himself.
+                if (stands) {
+                    wheelsNow = Wheels(0, 0, "nobody")
+                    board?.send(STOP_LINE)
+                }
+                tellAuto()
+            }
+            is AutoCommand -> {
+                if (cameraMode) return
+                val sense = pilotSense(now)
+                synchronized(driveLock) {
+                    when (command.action) {
+                        "start" -> pilot.start(command.id, command.speed, command.seconds, sense)
+                        "pause" -> pilot.pause(command.id)
+                        "resume" -> pilot.resume(command.id, sense)
+                    }
+                }
+                if (autoSample.id == command.id) call?.sendAuto(autoSample) else tellAuto()
             }
             is MicCommand -> listening = command.on
             is BoardCommand -> board?.connectTo(command.id)
             is BoardSearchCommand -> board?.search()
             is BoardReleaseCommand -> {
-                synchronized(driveLock) { lastDriveAt = 0L }
+                synchronized(driveLock) { pilot.stop() }
                 board?.send(STOP_LINE)
+                tellAuto()
                 board?.release()
             }
             else -> Unit
@@ -852,11 +972,8 @@ class RobotRuntime(private val app: Application) {
         _ui.update { it.copy(expression = expression(), look = look) }
     }
 
-    /** The wheels of a drive that is still fresh, or null when he stands. */
-    private fun currentDrive(): Pair<Int, Int>? = synchronized(driveLock) {
-        val now = SystemClock.elapsedRealtime()
-        if (!linkLive || lastDriveAt == 0L || now - lastDriveAt > DRIVE_WATCHDOG_MS) null else left to right
-    }
+    /** The wheels right now, whoever turns them, or null when he stands. */
+    private fun currentDrive(): Pair<Int, Int>? = wheelsNow.takeIf { it.moving }?.let { it.left to it.right }
 
     private fun expression(): Expression {
         val now = SystemClock.elapsedRealtime()
@@ -871,6 +988,7 @@ class RobotRuntime(private val app: Application) {
                 boardLost = paired && now < worriedUntil,
                 greeting = now < helloUntil,
                 speed = drive?.let { (l, r) -> driveSpeed(l, r) } ?: 0,
+                auto = autoSample.mode == "auto",
                 listening = listening,
                 tired = tired,
                 calling = now < callingUntil,
@@ -897,6 +1015,9 @@ class RobotRuntime(private val app: Application) {
         /** A camera says it is alive this often; the server calls it offline after 5 minutes. */
         const val HEARTBEAT_MS = 60_000L
         const val STATUS_LOG_MS = 60_000L
+        /** Below this percent Auto does not start, and pauses. */
+        const val AUTO_MIN_BATTERY = 10
+        const val BEEP_VOLUME = 80
         /**
          * Record and upload a ~10 s clip for each camera event. Off for now: events are still
          * written (and e-mailed) without a clip. Clips already waiting on the phone still go up.

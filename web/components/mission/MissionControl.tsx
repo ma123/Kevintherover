@@ -9,6 +9,7 @@ import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
 import { RobotLogs } from "@/components/mission/RobotLogs";
 import { RobotVideo } from "@/components/mission/RobotVideo";
+import { AutoPanel, ModeBadge } from "@/components/mission/AutoPanel";
 import { BoardPicker } from "@/components/mission/BoardPicker";
 import { CameraEvents } from "@/components/mission/CameraEvents";
 import { FleetOverview } from "@/components/mission/FleetOverview";
@@ -403,6 +404,10 @@ export function MissionControl({
     },
     onStop() {
       fleet.stopSelected();
+      setWheels((current) => (current.l === 0 && current.r === 0 ? current : { l: 0, r: 0 }));
+    },
+    onRelease() {
+      fleet.releaseSelected();
       setWheels((current) => (current.l === 0 && current.r === 0 ? current : { l: 0, r: 0 }));
     },
     onStopAll() {
@@ -863,6 +868,7 @@ export function MissionControl({
                     >
                       ● {statusLabel(selectedSnap)}
                     </span>
+                    {live && !cameraMode && selectedSnap.auto ? <ModeBadge auto={selectedSnap.auto} /> : null}
                     {rtt !== null ? (
                       <span className={`px-2 py-0.5 ${hudTone[rttTone(rtt)]}`}>{rtt} ms</span>
                     ) : null}
@@ -956,6 +962,18 @@ export function MissionControl({
               <p className="border-t-2 border-ink bg-sun px-4 py-2" role="status">
                 {notice}
               </p>
+            ) : null}
+
+            {selected && live && !cameraMode && !immersive ? (
+              <AutoPanel
+                key={selected.id}
+                name={selected.name}
+                auto={selectedSnap?.auto ?? null}
+                ask={selectedSnap?.autoAsk ?? null}
+                limitPct={limitPct}
+                onRequest={(request) => fleet.auto(request)}
+                onStop={() => fleet.stopSelected()}
+              />
             ) : null}
 
             <div
@@ -1175,7 +1193,7 @@ export function MissionControl({
                 <kbd>Shift</kbd> boost
               </span>
               <span>
-                <kbd>Space</kbd> stop this one
+                <kbd>Space</kbd> stop this one, Auto too
               </span>
                 </>
               )}

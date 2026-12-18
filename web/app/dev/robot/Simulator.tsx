@@ -17,6 +17,7 @@ import { fetchIceServers } from "@/lib/rtc/ice-client";
 import { RobotEndpoint } from "@/lib/rtc/RobotEndpoint";
 import { openRobotChannel } from "@/lib/rtc/signaling";
 import { SIM_START, stepPose, type SimPose } from "@/lib/sim-motion";
+import { SimPilot } from "@/lib/sim-pilot";
 import { createSimulatorClient } from "@/lib/supabase/simulator";
 
 type Status = "booting" | "config" | "error" | "code" | "paired";
@@ -81,6 +82,7 @@ export function Simulator() {
   const micRef = useRef(true);
   const audioRef = useRef<HTMLAudioElement>(null);
   const boardRef = useRef({ manual: false, searchUntil: 0 });
+  const pilotRef = useRef(new SimPilot());
   const switchRef = useRef<(facing: CameraFacing) => Promise<void>>(async () => undefined);
 
   useEffect(() => {
@@ -168,6 +170,12 @@ export function Simulator() {
       },
       onCommand: (command: OperatorCommand) => {
         if (stopped) return;
+        const before = pilotRef.current.status.rev;
+        pilotRef.current.command(command, Date.now());
+        const auto = pilotRef.current.status;
+        if (auto.rev !== before || command.t === "auto") endpoint.send({ t: "auto", auto });
+        // Letting go of the controls does not stop a robot that drives itself.
+        if (command.t === "stop" && command.soft && auto.mode === "auto") return;
         if (command.t === "board") {
           const owner = simOwners()[command.id];
           if (owner && owner !== id) return;
@@ -226,6 +234,20 @@ export function Simulator() {
     endpoint.start();
 
     const watchdog = window.setInterval(() => {
+      const pilot = pilotRef.current;
+      const before = pilot.status;
+      const speed = pilot.tick(Date.now());
+      if (pilot.status.rev !== before.rev) endpoint.send({ t: "auto", auto: pilot.status });
+      if (speed !== null) {
+        motorsRef.current = { l: speed, r: speed };
+        setMotors({ l: speed, r: speed, watchdog: false });
+        return;
+      }
+      if (before.mode === "auto") {
+        motorsRef.current = { l: 0, r: 0 };
+        setMotors({ l: 0, r: 0, watchdog: false });
+        return;
+      }
       const current = motorsRef.current;
       if (
         (current.l !== 0 || current.r !== 0) &&
@@ -326,6 +348,7 @@ export function Simulator() {
             height: stats.height,
             lossPct: stats.lossPct,
           },
+          auto: pilotRef.current.status,
           uptimeS: Math.round((now - startedAt) / 1000),
         });
       })();

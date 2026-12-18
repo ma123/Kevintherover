@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.kevintherover.robot.R
+import dev.kevintherover.robot.runtime.DRIVING_MYSELF
 import dev.kevintherover.robot.runtime.RobotRuntime
 import dev.kevintherover.robot.runtime.Screen
 import dev.kevintherover.robot.runtime.UiState
@@ -320,7 +321,7 @@ private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
                 ) {
                     StatusChip(state.ble, ok = state.ble == "Board connected")
                     StatusChip(state.net, ok = state.net != "No network")
-                    StatusChip(state.operator, ok = state.operator == "Operator here")
+                    StatusChip(state.operator, ok = state.operator == "Operator here" || state.operator == DRIVING_MYSELF)
                 }
                 ShareLogs(color = Ink.copy(alpha = 0.6f))
             }

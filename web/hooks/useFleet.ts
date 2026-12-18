@@ -9,6 +9,7 @@ import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
 import type { LogProgress } from "@/lib/log-transfer";
 import { fetchIceServers } from "@/lib/rtc/ice-client";
 import { FleetManager } from "@/lib/rtc/FleetManager";
+import type { AutoRequest } from "@/lib/rtc/RobotConnection";
 import type { LogDownload } from "@/lib/rtc/log-download";
 import { openRobotChannel } from "@/lib/rtc/signaling";
 import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
@@ -91,6 +92,12 @@ export function useFleet(robotIds: string[]) {
     },
     stopSelected() {
       managerRef.current?.stopSelected();
+    },
+    releaseSelected() {
+      managerRef.current?.releaseSelected();
+    },
+    auto(request: AutoRequest) {
+      managerRef.current?.auto(request);
     },
     stopAll() {
       managerRef.current?.stopAll();

@@ -76,7 +76,27 @@ sealed interface OperatorCommand
  * phone makes itself.
  */
 data class DriveCommand(val l: Int, val r: Int, val n: Long? = null) : OperatorCommand
-data class StopCommand(val n: Long? = null) : OperatorCommand
+/**
+ * soft: the operator only let go of the controls or looks at another tab. It ends their
+ * own drive; only a stop without it ends Auto. An older app stops on both.
+ */
+data class StopCommand(val n: Long? = null, val soft: Boolean = false) : OperatorCommand
+
+/**
+ * Auto: "start" (with speed and seconds), "pause", "resume". id: one per press, repeated
+ * until the phone answers with it. n: numbered together with drive and stop, so a start
+ * that arrives after a newer stop is dropped.
+ */
+data class AutoCommand(
+    val action: String,
+    val id: String,
+    val n: Long,
+    val speed: Int = 0,
+    val seconds: Int = 0,
+) : OperatorCommand
+
+/** Mission control is still there. Auto pauses without it. */
+data object WatchCommand : OperatorCommand
 data class CamCommand(val facing: String) : OperatorCommand
 data class QualityCommand(val level: String) : OperatorCommand
 data class MicCommand(val on: Boolean) : OperatorCommand
@@ -178,6 +198,24 @@ data class MediaSample(
     val torch: Boolean? = null,
 )
 
+/** Who drives, in telemetry every second and as a message of its own at every change. */
+@Serializable
+data class AutoSample(
+    /** "manual", "auto", or "paused". */
+    val mode: String,
+    /** Rises with every change, because the channel does not keep the order. */
+    val rev: Int,
+    /** Why it is in this mode, or why the last request was refused. */
+    val reason: String? = null,
+    /** The last request the phone answered. */
+    val id: String? = null,
+    val canResume: Boolean = false,
+    val secondsLeft: Int = 0,
+)
+
+@Serializable
+data class AutoMessage(val t: String = "auto", val auto: AutoSample)
+
 @Serializable
 data class TelemetryMessage(
     val t: String = "telemetry",
@@ -189,6 +227,7 @@ data class TelemetryMessage(
     val env: EnvSample? = null,
     val board: BoardSample? = null,
     val media: MediaSample? = null,
+    val auto: AutoSample? = null,
     val uptimeS: Long? = null,
 )
 
@@ -231,6 +270,8 @@ fun telemetryJson(message: TelemetryMessage): JsonObject =
     ProtocolJson.encodeToJsonElement(message).jsonObject
 
 fun pongJson(ts: Long): JsonObject = ProtocolJson.encodeToJsonElement(PongMessage(ts = ts)).jsonObject
+
+fun autoJson(sample: AutoSample): JsonObject = ProtocolJson.encodeToJsonElement(AutoMessage(auto = sample)).jsonObject
 
 fun eventJson(kind: String): JsonObject = ProtocolJson.encodeToJsonElement(EventMessage(kind = kind)).jsonObject
 
@@ -281,7 +322,22 @@ fun parseMode(value: JsonElement?): String? {
 fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
     val record = value as? JsonObject ?: return null
     return when (record.text("t")) {
-        "stop" -> StopCommand(record.sequence())
+        "stop" -> StopCommand(record.sequence(), soft = record.bool("soft") == true)
+        "auto" -> {
+            val id = record.text("id")?.takeIf { it.length in 1..64 } ?: return null
+            val n = record.sequence() ?: return null
+            when (val action = record.text("action")) {
+                "pause", "resume" -> AutoCommand(action, id, n)
+                "start" -> {
+                    val speed = record.num("speed") ?: return null
+                    val seconds = record.num("seconds") ?: return null
+                    if (speed < 1 || seconds < 1) return null
+                    AutoCommand(action, id, n, clampDrive(speed), seconds.coerceAtMost(3_600.0).toInt())
+                }
+                else -> null
+            }
+        }
+        "watch" -> WatchCommand
         "drive" -> {
             val l = record.num("l") ?: return null
             val r = record.num("r") ?: return null

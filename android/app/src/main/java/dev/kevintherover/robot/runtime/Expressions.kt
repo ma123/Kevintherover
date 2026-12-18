@@ -26,6 +26,9 @@ enum class Expression {
     /** Driving. */
     Focused,
 
+    /** Driving by himself: wide round eyes, so people around know nobody steers. */
+    Autopilot,
+
     /** Driving at full speed. */
     Excited,
 
@@ -58,6 +61,8 @@ data class FaceInputs(
     val greeting: Boolean = false,
     /** Fastest wheel, 0..100, or 0 when no drive arrived lately. */
     val speed: Int = 0,
+    /** Auto: he drives himself, or is about to. */
+    val auto: Boolean = false,
     val listening: Boolean = false,
     val tired: Boolean = false,
     val calling: Boolean = false,
@@ -79,6 +84,7 @@ fun chooseExpression(input: FaceInputs): Expression = when {
     input.fallen -> Expression.Dizzy
     input.bumped -> Expression.Scared
     input.boardLost -> Expression.Worried
+    input.linkLive && input.auto -> Expression.Autopilot
     input.linkLive && input.greeting -> Expression.Hello
     input.linkLive && input.talking -> Expression.Talking
     input.linkLive && input.speed >= EXCITED_SPEED -> Expression.Excited

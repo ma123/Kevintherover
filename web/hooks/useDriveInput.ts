@@ -6,7 +6,10 @@ import { DRIVE_HZ } from "@/lib/protocol";
 
 type DriveHandlers = {
   onDrive: (value: DriveCommandValue) => void;
+  /** The operator wants a stop: Space, or button A on a gamepad. Also ends Auto. */
   onStop: () => void;
+  /** The controls were let go, or the tab lost focus. A robot driving itself goes on. */
+  onRelease: () => void;
   onStopAll: () => void;
   limitPct: number;
   stick: Stick | null;
@@ -38,7 +41,7 @@ const KEY_FIELD = {
 } as const;
 
 /**
- * 20 Hz drive loop. Blur, a hidden tab, Space, and a lost gamepad all stop the robot.
+ * 20 Hz drive loop. Blur, a hidden tab, Space, and a lost gamepad all end the drive.
  * Space always stops the robot on stage; on a focused button it also presses the button,
  * so keyboard users can still use every control. Esc always stops everything.
  */
@@ -57,14 +60,15 @@ export function useDriveInput(handlers: DriveHandlers): void {
     let suppressed = false;
     let moving = false;
     let padLost = false;
+    let padStopHeld = false;
     let target = latest.current.target;
     // After a switch, a key or stick still held must not launch the new robot.
     let armed = true;
 
-    function stopNow() {
+    function letGo() {
       if (!moving) return;
       moving = false;
-      latest.current.onStop();
+      latest.current.onRelease();
     }
 
     function onKeyDown(event: KeyboardEvent) {
@@ -125,7 +129,7 @@ export function useDriveInput(handlers: DriveHandlers): void {
       keys.left = false;
       keys.right = false;
       keys.boost = false;
-      stopNow();
+      letGo();
     }
 
     function resume() {
@@ -140,7 +144,7 @@ export function useDriveInput(handlers: DriveHandlers): void {
     const timer = window.setInterval(() => {
       if (padLost) {
         padLost = false;
-        stopNow();
+        letGo();
         return;
       }
       const pads = navigator.getGamepads?.() ?? [];
@@ -152,8 +156,16 @@ export function useDriveInput(handlers: DriveHandlers): void {
         if (read.stop) buttonStop = true;
         if (read.stick) stick = read.stick;
       }
-      if (buttonStop || suppressed || document.hidden) {
-        stopNow();
+      if (buttonStop) {
+        // Once per press, also when nobody drives by hand: it must stop Auto too.
+        if (!padStopHeld) latest.current.onStop();
+        padStopHeld = true;
+        moving = false;
+        return;
+      }
+      padStopHeld = false;
+      if (suppressed || document.hidden) {
+        letGo();
         return;
       }
       if (latest.current.target !== target) {
@@ -170,7 +182,7 @@ export function useDriveInput(handlers: DriveHandlers): void {
       });
       if (command === "stop") {
         armed = true;
-        stopNow();
+        letGo();
         return;
       }
       if (!armed) return;

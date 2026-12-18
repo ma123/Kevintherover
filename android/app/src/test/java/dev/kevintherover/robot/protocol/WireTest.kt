@@ -146,4 +146,21 @@ class WireTest {
         assertNull(parsePower(Json.parseToJsonElement("""{"type":"reboot"}""")))
         assertNull(parsePower(Json.parseToJsonElement("\"wake\"")))
     }
+
+    @Test
+    fun readsAutoCommands() {
+        fun parse(text: String) = parseOperatorCommand(Json.parseToJsonElement(text))
+        assertEquals(
+            AutoCommand("start", "a", 7, speed = 40, seconds = 10),
+            parse("""{"t":"auto","action":"start","id":"a","n":7,"speed":40,"seconds":10}"""),
+        )
+        assertEquals(AutoCommand("pause", "b", 8), parse("""{"t":"auto","action":"pause","id":"b","n":8}"""))
+        assertEquals(StopCommand(n = 9, soft = true), parse("""{"t":"stop","n":9,"soft":true}"""))
+        assertEquals(WatchCommand, parse("""{"t":"watch"}"""))
+        // Without a number a late start could not be told from a new one.
+        assertNull(parse("""{"t":"auto","action":"start","id":"a","speed":40,"seconds":10}"""))
+        assertNull(parse("""{"t":"auto","action":"start","id":"a","n":7}"""))
+        assertNull(parse("""{"t":"auto","action":"start","id":"a","n":7,"speed":-5,"seconds":10}"""))
+        assertNull(parse("""{"t":"auto","action":"dance","id":"a","n":7}"""))
+    }
 }
