@@ -1,5 +1,6 @@
 import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
 import type { IceServer } from "@/lib/ice";
+import type { EyeUse } from "@/lib/protocol";
 import type { LogProgress } from "@/lib/log-transfer";
 import type { LogDownload } from "@/lib/rtc/log-download";
 import { RobotConnection, type AutoRequest } from "@/lib/rtc/RobotConnection";
@@ -76,6 +77,10 @@ export class FleetManager {
   auto(request: AutoRequest): void {
     if (!this.selected) return;
     this.connections.get(this.selected)?.auto(request);
+  }
+
+  setEyes(change: { use?: EyeUse; heightCm?: number }): void {
+    if (this.selected) this.connections.get(this.selected)?.setEyes(change);
   }
 
   stopSelected(): void {

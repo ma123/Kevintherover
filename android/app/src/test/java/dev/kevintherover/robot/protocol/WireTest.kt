@@ -179,4 +179,13 @@ class WireTest {
             assertNull(bad, parse(bad))
         }
     }
+
+    @Test
+    fun readsEyeSettings() {
+        fun parse(text: String) = parseOperatorCommand(Json.parseToJsonElement(text))
+        assertEquals(EyeCommand("brake", null), parse("""{"t":"eye","use":"brake"}"""))
+        assertEquals(EyeCommand(null, 150), parse("""{"t":"eye","heightCm":900}"""))
+        assertNull(parse("""{"t":"eye","use":"drive"}"""))
+        assertNull(parse("""{"t":"eye"}"""))
+    }
 }

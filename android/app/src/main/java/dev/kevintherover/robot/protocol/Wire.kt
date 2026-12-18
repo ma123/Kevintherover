@@ -98,6 +98,9 @@ data class AutoCommand(
     val route: List<Pair<Double, Double>>? = null,
 ) : OperatorCommand
 
+/** How the eyes are used ("off", "watch", "brake") and how high the camera sits. Null: leave as it is. */
+data class EyeCommand(val use: String?, val heightCm: Int?) : OperatorCommand
+
 /** Mission control is still there. Auto pauses without it. */
 data object WatchCommand : OperatorCommand
 data class CamCommand(val facing: String) : OperatorCommand
@@ -201,6 +204,23 @@ data class MediaSample(
     val torch: Boolean? = null,
 )
 
+/** What the camera sees on the ground. Left out by an app without a model. */
+@Serializable
+data class ViewSample(
+    /** The model, for comparing one with the next. */
+    val eye: String,
+    /** "off", "watch", or "brake". */
+    val use: String,
+    val heightCm: Int,
+    /** One look, and the time between two. */
+    val costMs: Int,
+    val everyMs: Int,
+    /** Free metres; left out with nothing fresh. */
+    val left: Double? = null,
+    val center: Double? = null,
+    val right: Double? = null,
+)
+
 /** Who drives, in telemetry every second and as a message of its own at every change. */
 @Serializable
 data class AutoSample(
@@ -241,6 +261,7 @@ data class TelemetryMessage(
     val board: BoardSample? = null,
     val media: MediaSample? = null,
     val auto: AutoSample? = null,
+    val view: ViewSample? = null,
     val uptimeS: Long? = null,
 )
 
@@ -370,6 +391,12 @@ fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
                 }
                 else -> null
             }
+        }
+        "eye" -> {
+            val use = record.text("use")
+            if (use != null && use !in setOf("off", "watch", "brake")) return null
+            val height = record.num("heightCm")?.toInt()?.coerceIn(3, 150)
+            if (use == null && height == null) null else EyeCommand(use, height)
         }
         "watch" -> WatchCommand
         "drive" -> {

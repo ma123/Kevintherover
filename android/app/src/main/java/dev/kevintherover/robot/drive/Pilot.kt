@@ -1,6 +1,8 @@
 package dev.kevintherover.robot.drive
 
 import dev.kevintherover.robot.protocol.DRIVE_WATCHDOG_MS
+import dev.kevintherover.robot.vision.EyeUse
+import dev.kevintherover.robot.vision.View
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -39,6 +41,10 @@ enum class PilotReason(val wire: String) {
     Stuck("stuck"),
     /** The next point is too far from where he stands. */
     Far("far"),
+    /** Something stood in front of him and did not go away. */
+    Blocked("blocked"),
+    /** He should look where he drives, and the camera or the model gives nothing fresh. */
+    Blind("blind"),
 }
 
 /** What the phone knows this tick. [yaw] is null with no fresh reading. */
@@ -56,6 +62,11 @@ data class PilotSense(
     val hot: Boolean = false,
     /** The last position from GPS itself, never from the network. */
     val place: Place? = null,
+    /** What the camera sees, and whether it may stop him. Without a model: nothing, and Off. */
+    val view: View? = null,
+    val eyes: EyeUse = EyeUse.Off,
+    /** Between two looks; the slower he sees, the slower he drives. */
+    val lookMs: Long = 0,
 )
 
 data class PilotStatus(
@@ -70,11 +81,18 @@ data class PilotStatus(
     /** The point he drives to, from 1. */
     val point: Int = 0,
     val metersLeft: Int = 0,
-    /** What he does on a route besides driving: "north", "turn", or "gps" (waiting). */
+    /** What he does on a route besides driving: "north", "turn", "gps" (waiting), or what his eyes stop him for: "blocked", "blind". */
     val phase: String? = null,
     /** He knows where north is, so a route starts towards its first point at once. */
     val north: Boolean = false,
 )
+
+/** The fastest he may drive when he looks every [lookMs]. 0: he sees too rarely to rely on it. */
+fun seeingSpeed(lookMs: Long): Int = when {
+    lookMs <= 250 -> Pilot.MAX_SPEED
+    lookMs <= 500 -> 35
+    else -> 0
+}
 
 /** by: "operator", "auto", or "nobody". */
 data class Wheels(val left: Int, val right: Int, val by: String) {
@@ -113,6 +131,10 @@ class Pilot {
     private var wheels = STILL
     private var leaningSince: Long? = null
     private var offSince: Long? = null
+
+    // Eyes only.
+    private var blockedSince: Long? = null
+    private var blindSince: Long? = null
 
     // Routes only.
     private val north = NorthFinder()
@@ -308,15 +330,52 @@ class Pilot {
             this.task = null
             return end(PilotMode.Manual, if (task.route != null) PilotReason.Stuck else PilotReason.Done)
         }
+        val sight = if (sense.eyes == EyeUse.Brake) look(sense) else MAX_SPEED
+        if (mode != PilotMode.Auto) return STILL
+        if (sight == 0) {
+            // Standing on purpose is neither stuck nor a turn that takes too long.
+            movedFrom = null
+            turningSince = null
+            wheels = Wheels(0, 0, "auto")
+            return wheels
+        }
+        val speed = minOf(task.speed, sight)
         val route = task.route
-        if (route != null) return follow(route, task, holding, yaw, dt, sense)
-        val (l, r) = holding.wheels(yaw, task.speed, dt)
+        if (route != null) return follow(route, speed, holding, yaw, dt, sense)
+        phase = null
+        val (l, r) = holding.wheels(yaw, speed, dt)
         wheels = Wheels(l, r, "auto")
         return wheels
     }
 
+    /** The speed his eyes allow, 0 to stand and wait. Ends in a pause when waiting does not help. */
+    private fun look(sense: PilotSense): Int {
+        val now = sense.nowMs
+        val view = sense.view?.takeIf { now - it.atMs <= VIEW_AGE_MS }
+        val fastest = seeingSpeed(sense.lookMs)
+        if (view == null || fastest == 0) {
+            phase = "blind"
+            val since = blindSince ?: now.also { blindSince = it }
+            if (now - since >= WAIT_BLIND_MS) leave(PilotMode.Paused, PilotReason.Blind)
+            return 0
+        }
+        blindSince = null
+        // Turning he stays in place; what is in front of him now is not where he will go.
+        if (turningSince != null) return fastest
+        // Once stopped he wants a little more room, or he would twitch on the edge.
+        val room = if (blockedSince != null) GO_ROOM_M else STOP_ROOM_M
+        if (view.center < room) {
+            phase = "blocked"
+            val since = blockedSince ?: now.also { blockedSince = it }
+            if (now - since >= WAIT_BLOCKED_MS) leave(PilotMode.Paused, PilotReason.Blocked)
+            return 0
+        }
+        blockedSince = null
+        return if (view.center < SLOW_ROOM_M) minOf(fastest, NEAR_SPEED) else fastest
+    }
+
     /** One steering step on a route: wait for GPS, find north, turn, or drive the line. */
-    private fun follow(route: Route, task: Task, hold: HeadingHold, yaw: Double, dt: Long, sense: PilotSense): Wheels {
+    private fun follow(route: Route, limit: Int, hold: HeadingHold, yaw: Double, dt: Long, sense: PilotSense): Wheels {
         val now = sense.nowMs
         val here = goodPlace(sense)
         val place = sense.place
@@ -338,7 +397,7 @@ class Pilot {
             if (metersTo(GeoPoint(from.lat, from.lon), here) > SCOUT_M || now - movesAt > SCOUT_MS) {
                 return end(PilotMode.Paused, PilotReason.North)
             }
-            val (l, r) = hold.wheels(yaw, minOf(task.speed, SCOUT_SPEED), dt)
+            val (l, r) = hold.wheels(yaw, minOf(limit, SCOUT_SPEED), dt)
             wheels = Wheels(l, r, "auto")
             return wheels
         }
@@ -376,7 +435,7 @@ class Pilot {
         } else if (now - movedAt > STUCK_MS) {
             return end(PilotMode.Paused, PilotReason.Stuck)
         }
-        val speed = if (route.metersLeft < SLOW_M) minOf(task.speed, SCOUT_SPEED) else task.speed
+        val speed = if (route.metersLeft < SLOW_M) minOf(limit, SCOUT_SPEED) else limit
         val (l, r) = hold.wheels(yaw, speed, dt)
         wheels = Wheels(l, r, "auto")
         return wheels
@@ -398,6 +457,9 @@ class Pilot {
             sense.yaw == null -> PilotReason.Sensor
             sense.batteryLow -> PilotReason.Battery
             sense.hot -> PilotReason.Hot
+            sense.eyes == EyeUse.Brake && (
+                sense.view == null || sense.nowMs - sense.view.atMs > VIEW_AGE_MS || seeingSpeed(sense.lookMs) == 0
+            ) -> PilotReason.Blind
             else -> null
         }
     }
@@ -452,6 +514,8 @@ class Pilot {
         noFixSince = null
         turningSince = null
         movedFrom = null
+        blockedSince = null
+        blindSince = null
     }
 
     companion object {
@@ -468,6 +532,15 @@ class Pilot {
         const val LEAN_MS = 300L
         const val OFF_DEGREES = 45.0
         const val OFF_MS = 1_500L
+        /** Older than this, a view says nothing about now. */
+        const val VIEW_AGE_MS = 1_000L
+        const val WAIT_BLIND_MS = 10_000L
+        /** A person walks on, a wall does not. */
+        const val WAIT_BLOCKED_MS = 20_000L
+        const val STOP_ROOM_M = 0.8
+        const val GO_ROOM_M = 1.1
+        const val SLOW_ROOM_M = 2.5
+        const val NEAR_SPEED = 30
         const val MIN_ROUTE_SPEED = 25
         /** GPS that claims to be worse than this cannot steer him. */
         const val GOOD_FIX_M = 8.0

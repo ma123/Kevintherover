@@ -31,11 +31,15 @@ const REASONS: Record<string, string> = {
   north: "He couldn't find out which way is north. Drive him 5 m straight ahead by hand, then try again.",
   corridor: "He got too far from the route.",
   stuck: "He doesn't get any further. He may be stuck.",
+  blocked: "Something is in his way.",
+  blind: "He can't see where he drives. Is the back camera on?",
   far: "The next point is too far from where he stands.",
 };
 
 /** What he is doing in Auto, as a sentence. */
 export function autoProgress(auto: AutoSample): string {
+  if (auto.phase === "blocked") return "He stands: something is in front of him. He goes on once it is gone.";
+  if (auto.phase === "blind") return "He stands: he can't see where he drives.";
   if (!auto.points) return "Kevin drives straight ahead by himself.";
   const where = `point ${auto.point ?? 1} of ${auto.points}`;
   if (auto.phase === "north") return `Straight ahead to find north, then to ${where}.`;

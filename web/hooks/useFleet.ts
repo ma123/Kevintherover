@@ -10,6 +10,7 @@ import type { LogProgress } from "@/lib/log-transfer";
 import { fetchIceServers } from "@/lib/rtc/ice-client";
 import { FleetManager } from "@/lib/rtc/FleetManager";
 import type { AutoRequest } from "@/lib/rtc/RobotConnection";
+import type { EyeUse } from "@/lib/protocol";
 import type { LogDownload } from "@/lib/rtc/log-download";
 import { openRobotChannel } from "@/lib/rtc/signaling";
 import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
@@ -98,6 +99,9 @@ export function useFleet(robotIds: string[]) {
     },
     auto(request: AutoRequest) {
       managerRef.current?.auto(request);
+    },
+    setEyes(change: { use?: EyeUse; heightCm?: number }) {
+      managerRef.current?.setEyes(change);
     },
     stopAll() {
       managerRef.current?.stopAll();

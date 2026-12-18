@@ -1,5 +1,7 @@
 package dev.kevintherover.robot.drive
 
+import dev.kevintherover.robot.vision.EyeUse
+import dev.kevintherover.robot.vision.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -208,6 +210,96 @@ class PilotTest {
         for (slip in listOf(0.3, 0.5, 0.75, 1.0)) for (pull in listOf(-12, 0, 12)) for (speed in listOf(25, 40, 60)) {
             val error = worstErrorAtTheEnd(slip, pull, speed)
             assertTrue("slip $slip pull $pull speed $speed: $error", error < 4.0)
+        }
+    }
+
+    private fun seeing(center: Double, use: EyeUse = EyeUse.Brake, lookMs: Long = 200) = { it: PilotSense ->
+        it.copy(view = View(8.0, center, 8.0, it.nowMs - 100), eyes = use, lookMs = lookMs)
+    }
+
+    private fun startedSeeing(): Pilot {
+        sense = seeing(8.0)(sense)
+        pilot.start("a", 60, 30, sense)
+        run(3_000, change = seeing(8.0))
+        assertEquals(PilotMode.Auto, pilot.status.mode)
+        return pilot
+    }
+
+    @Test
+    fun watchingChangesNothing() {
+        started()
+        assertEquals(Wheels(40, 40, "auto"), run(500, change = seeing(0.1, EyeUse.Watch)))
+        assertEquals(null, pilot.status.phase)
+    }
+
+    @Test
+    fun slowsDownThenStopsThenGoesOn() {
+        startedSeeing()
+        assertEquals(60, run(200, change = seeing(5.0)).left)
+        assertEquals(Pilot.NEAR_SPEED, run(200, change = seeing(2.0)).left)
+        assertFalse(run(200, change = seeing(0.7)).moving)
+        assertEquals("blocked", pilot.status.phase)
+        assertFalse("twitches on the edge", run(1_000, change = seeing(0.95)).moving)
+        val left = pilot.status.secondsLeft
+        run(5_000, change = seeing(0.5))
+        assertEquals("standing costs no time", left, pilot.status.secondsLeft)
+        assertTrue(run(300, change = seeing(3.0)).moving)
+        assertEquals(null, pilot.status.phase)
+    }
+
+    @Test
+    fun aWallDoesNotGoAway() {
+        startedSeeing()
+        run(21_000, change = seeing(0.5))
+        assertEquals(PilotMode.Paused to PilotReason.Blocked, pilot.status.let { it.mode to it.reason })
+        assertTrue(pilot.status.canResume)
+    }
+
+    @Test
+    fun anOldViewStopsHim() {
+        startedSeeing()
+        val old = View(8.0, 8.0, 8.0, now)
+        val stale = { it: PilotSense -> it.copy(view = old, eyes = EyeUse.Brake, lookMs = 200) }
+        assertTrue(run(900, change = stale).moving)
+        assertFalse(run(300, change = stale).moving)
+        assertEquals("blind", pilot.status.phase)
+        run(11_000, change = stale)
+        assertEquals(PilotReason.Blind, pilot.status.reason)
+    }
+
+    @Test
+    fun theSlowerHeSeesTheSlowerHeDrives() {
+        startedSeeing()
+        assertEquals(35, run(200, change = seeing(8.0, lookMs = 400)).left)
+        assertFalse(run(200, change = seeing(8.0, lookMs = 900)).moving)
+    }
+
+    @Test
+    fun doesNotStartToBrakeByEyesThatSeeNothing() {
+        pilot.start("a", 40, 5, sense.copy(eyes = EyeUse.Brake, lookMs = 200))
+        assertEquals(PilotReason.Blind, pilot.status.reason)
+    }
+
+    /** Views a quarter of a second apart and late, wheels late, and a wall straight ahead. */
+    @Test
+    fun standsBeforeAWall() {
+        for (speed in listOf(25, 40, 60)) for (wall in listOf(2.0, 4.0, 6.0)) {
+            val pilot = Pilot()
+            var at = 0L
+            var driven = 0.0
+            var view = View(8.0, minOf(8.0, wall), 8.0, 0)
+            val late = ArrayDeque(List(5) { 0 })
+            fun sense() = PilotSense(at, true, true, 0.0, view = view, eyes = EyeUse.Brake, lookMs = 250)
+            pilot.start("a", speed, 30, sense())
+            while (at < 28_000) {
+                at += 50
+                pilot.heard(at)
+                // What the camera saw 200 ms ago arrives now.
+                if (at % 250 == 0L) view = View(8.0, minOf(8.0, wall - driven), 8.0, at - 200)
+                late.addLast(pilot.tick(sense()).left)
+                driven += late.removeFirst() / 100.0 * 1.4 * 0.05
+            }
+            assertTrue("speed $speed wall $wall: ${wall - driven} m left", wall - driven in 0.3..1.2)
         }
     }
 }

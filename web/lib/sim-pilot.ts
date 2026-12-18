@@ -1,9 +1,11 @@
 import type { AutoSample, OperatorCommand } from "./protocol.ts";
 import { ROUTE_ARRIVE_M, ROUTE_MAX_LEG_M, ROUTE_MAX_TOTAL_M, legMeters, routeMeters, type RoutePoint } from "./route.ts";
+import { STOP_ROOM_M } from "./view.ts";
 import { metersBetween, type SimPose } from "./sim-motion.ts";
 
 const COUNTDOWN_MS = 2000;
 const SILENT_MS = 2000;
+const BLOCKED_MS = 20_000;
 const MAX_SECONDS = 30;
 const MAX_SPEED = 60;
 
@@ -22,6 +24,7 @@ export class SimPilot {
   private movesAt = 0;
   private lastTick = 0;
   private heardAt = 0;
+  private blockedAt: number | null = null;
 
   get status(): AutoSample {
     return this.sample;
@@ -64,8 +67,8 @@ export class SimPilot {
     }
   }
 
-  /** Both wheels right now, or null when Auto does not drive. */
-  tick(now: number, pose?: SimPose): SimWheels | null {
+  /** Both wheels right now, or null when Auto does not drive. ahead: free metres, null without the brake. */
+  tick(now: number, pose?: SimPose, ahead: number | null = null): SimWheels | null {
     const task = this.task;
     if (this.sample.mode !== "auto" || !task) return null;
     if (now - this.heardAt > SILENT_MS) {
@@ -75,6 +78,18 @@ export class SimPilot {
     const dt = now - Math.max(this.lastTick, this.movesAt);
     this.lastTick = now;
     if (now < this.movesAt) return { l: 0, r: 0 };
+    if (ahead !== null && ahead < STOP_ROOM_M) {
+      this.blockedAt ??= now;
+      if (now - this.blockedAt >= BLOCKED_MS) {
+        this.blockedAt = null;
+        this.set("paused", "blocked");
+        return null;
+      }
+      if (this.sample.phase !== "blocked") this.set("auto", undefined, "blocked");
+      return { l: 0, r: 0 };
+    }
+    this.blockedAt = null;
+    if (this.sample.phase === "blocked") this.set("auto");
     if (task.route.length > 0) return pose ? this.follow(task, pose) : { l: 0, r: 0 };
     task.leftMs -= Math.max(0, dt);
     if (task.leftMs <= 0) {

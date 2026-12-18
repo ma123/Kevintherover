@@ -16,6 +16,9 @@ import dev.kevintherover.robot.net.IceException
 import dev.kevintherover.robot.net.fetchIceServers
 import dev.kevintherover.robot.net.stunFallback
 import dev.kevintherover.robot.protocol.AnswerSignal
+import dev.kevintherover.robot.vision.EyeWorker
+import dev.kevintherover.robot.vision.Plane
+import dev.kevintherover.robot.vision.toPicture
 import dev.kevintherover.robot.protocol.AutoSample
 import dev.kevintherover.robot.protocol.ByeSignal
 import dev.kevintherover.robot.protocol.CandidateSignal
@@ -118,6 +121,9 @@ class RobotCall(
     private val exportLogs: suspend (Int?) -> File? = { null },
     /** The wheels turn: a log download waits. */
     private val driving: () -> Boolean = { false },
+    /** Looks at the back camera during a call. Null without a model: no picture is touched. */
+    private val eyes: EyeWorker? = null,
+    private val seeing: () -> Boolean = { false },
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -168,6 +174,9 @@ class RobotCall(
     private var callWatchTrack: VideoTrack? = null
     private var callWatchSink: VideoSink? = null
     private var lastSampleAt = 0L
+    // The same for the eyes. Under the mutex only.
+    private var eyeTrack: VideoTrack? = null
+    private var eyeSink: VideoSink? = null
     private val candidates = CandidateBuffer<IceCandidate>()
     private val early = mutableMapOf<String, MutableList<IceCandidate>>()
 
@@ -299,7 +308,65 @@ class RobotCall(
         scope.launch { mutex.withLock { syncWatch() } }
     }
 
+    /** The back camera only: it is the one that looks where he drives. */
+    private fun syncEyes() {
+        val worker = eyes ?: return
+        val want = if (pc != null && facing == "back" && seeing()) mainCamera?.track else null
+        if (want === eyeTrack) return
+        detachEyes()
+        if (want == null) return
+        val sink = VideoSink { frame -> show(worker, frame) }
+        want.addSink(sink)
+        eyeTrack = want
+        eyeSink = sink
+        Log.i(TAG, "eyes open: ${worker.name}")
+    }
+
+    private fun detachEyes() {
+        val track = eyeTrack ?: return
+        val sink = eyeSink
+        eyeTrack = null
+        eyeSink = null
+        if (sink != null) runCatching { track.removeSink(sink) }
+        eyes?.blind()
+    }
+
+    /** On the capture thread: a small copy for the model, then the frame goes back. */
+    private fun show(worker: EyeWorker, frame: VideoFrame) {
+        val now = SystemClock.elapsedRealtime()
+        if (!worker.wants(now)) return
+        val source = frame.buffer
+        val sideways = frame.rotation % 180 != 0
+        val portrait = if (sideways) source.width > source.height else source.height > source.width
+        worker.look(now, portrait) {
+            // Scaled first: turning a whole 720p frame into bytes five times a second is waste.
+            val (width, height) = watchSize(source.width, source.height)
+            val small = source.cropAndScale(0, 0, source.width, source.height, width, height)
+            val converted = try {
+                small.toI420()
+            } finally {
+                small.release()
+            }
+            val i420 = converted ?: throw IllegalStateException("no picture")
+            try {
+                toPicture(
+                    Plane(i420.dataY, i420.strideY),
+                    Plane(i420.dataU, i420.strideU),
+                    Plane(i420.dataV, i420.strideV),
+                    i420.width,
+                    i420.height,
+                    frame.rotation,
+                    worker.width,
+                    worker.height,
+                )
+            } finally {
+                i420.release()
+            }
+        }
+    }
+
     private fun syncWatch() {
+        syncEyes()
         val want = watchWanted && pc == null
         if (want && watchCamera == null) startWatch() else if (!want) stopWatch()
         val callTrack = if (watchWanted && pc != null) mainCamera?.track else null
@@ -1070,6 +1137,7 @@ class RobotCall(
 
     private fun releasePeer() {
         detachCallWatch()
+        detachEyes()
         val lampWasOn = torchOn
         torchOn = false
         logDownload?.close()

@@ -10,6 +10,7 @@ import {
   TELEMETRY_MS,
   type CameraFacing,
   type EventKind,
+  type EyeUse,
   type OperatorCommand,
   type QualityLevel,
 } from "@/lib/protocol";
@@ -84,6 +85,11 @@ export function Simulator() {
   const boardRef = useRef({ manual: false, searchUntil: 0 });
   const pilotRef = useRef(new SimPilot());
   const poseRef = useRef<SimPose>({ ...SIM_START });
+  /** A pretend model: how far it sees free ground. null: an app without one. */
+  const [ahead, setAhead] = useState<number | null>(null);
+  const aheadRef = useRef<number | null>(null);
+  aheadRef.current = ahead;
+  const eyesRef = useRef<{ use: EyeUse; heightCm: number }>({ use: "watch", heightCm: 20 });
   const switchRef = useRef<(facing: CameraFacing) => Promise<void>>(async () => undefined);
 
   useEffect(() => {
@@ -177,6 +183,10 @@ export function Simulator() {
         if (auto.rev !== before || command.t === "auto") endpoint.send({ t: "auto", auto });
         // Letting go of the controls does not stop a robot that drives itself.
         if (command.t === "stop" && command.soft && auto.mode === "auto") return;
+        if (command.t === "eye") {
+          if (command.use) eyesRef.current.use = command.use;
+          if (command.heightCm !== undefined) eyesRef.current.heightCm = command.heightCm;
+        }
         if (command.t === "board") {
           const owner = simOwners()[command.id];
           if (owner && owner !== id) return;
@@ -242,7 +252,8 @@ export function Simulator() {
       lastStep = now;
       const pilot = pilotRef.current;
       const before = pilot.status;
-      const auto = pilot.tick(now, poseRef.current);
+      const brake = eyesRef.current.use === "brake" ? aheadRef.current : null;
+      const auto = pilot.tick(now, poseRef.current, brake);
       if (pilot.status.rev !== before.rev) endpoint.send({ t: "auto", auto: pilot.status });
       if (auto) {
         motorsRef.current = auto;
@@ -351,6 +362,19 @@ export function Simulator() {
             lossPct: stats.lossPct,
           },
           auto: pilotRef.current.status,
+          ...(aheadRef.current === null
+            ? {}
+            : {
+                view: {
+                  eye: "simulator",
+                  ...eyesRef.current,
+                  costMs: 60,
+                  everyMs: 200,
+                  left: 8,
+                  center: aheadRef.current,
+                  right: 8,
+                },
+              }),
           uptimeS: Math.round((now - startedAt) / 1000),
         });
       })();
@@ -432,6 +456,19 @@ export function Simulator() {
         ) : null}
         {status === "paired" ? (
           <section className="mt-6 space-y-4">
+            <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              My eyes
+              <select
+                className="min-h-11 border-2 border-ink bg-cream px-2 text-base"
+                value={ahead === null ? "none" : String(ahead)}
+                onChange={(event) => setAhead(event.target.value === "none" ? null : Number(event.target.value))}
+              >
+                <option value="none">No model</option>
+                <option value="8">Free path</option>
+                <option value="1.5">Something 1.5 m ahead</option>
+                <option value="0.5">Something 0.5 m ahead</option>
+              </select>
+            </label>
             <div className="border-2 border-ink bg-ink">
               <div className="aspect-video">
                 {preview ? (

@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
 import { RobotLogs } from "@/components/mission/RobotLogs";
+import { RobotEyes, ViewStrip } from "@/components/mission/RobotEyes";
 import { RoutePlanner } from "@/components/mission/RoutePlanner";
 import { RobotVideo } from "@/components/mission/RobotVideo";
 import { AutoPanel, ModeBadge } from "@/components/mission/AutoPanel";
@@ -880,6 +881,7 @@ export function MissionControl({
                       ● {statusLabel(selectedSnap)}
                     </span>
                     {live && !cameraMode && selectedSnap.auto ? <ModeBadge auto={selectedSnap.auto} /> : null}
+                    {live && !cameraMode && telemetry?.view ? <ViewStrip view={telemetry.view} /> : null}
                     {rtt !== null ? (
                       <span className={`px-2 py-0.5 ${hudTone[rttTone(rtt)]}`}>{rtt} ms</span>
                     ) : null}
@@ -1237,6 +1239,9 @@ export function MissionControl({
 
               {selected && showTools && !immersive ? (
                 <div id="robot-tools" className="border-t-2 border-ink px-4 pb-4">
+                  {live && telemetry?.view ? (
+                    <RobotEyes key={`eyes-${selected.id}`} name={selected.name} view={telemetry.view} onSet={(change) => fleet.setEyes(change)} />
+                  ) : null}
                   <RobotLogs
                     key={selected.id}
                     name={selected.name}
