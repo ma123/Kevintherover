@@ -1,6 +1,7 @@
 package dev.kevintherover.robot.runtime
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -38,8 +39,15 @@ import dev.kevintherover.robot.protocol.DriveCommand
 import dev.kevintherover.robot.protocol.MODE_CAMERA
 import dev.kevintherover.robot.protocol.MODE_ROBOT
 import dev.kevintherover.robot.protocol.MicCommand
+import dev.kevintherover.robot.protocol.EyeCommand
 import dev.kevintherover.robot.protocol.OperatorCommand
 import dev.kevintherover.robot.protocol.PhoneSample
+import dev.kevintherover.robot.protocol.ViewSample
+import dev.kevintherover.robot.vision.CameraRig
+import dev.kevintherover.robot.vision.EyeUse
+import dev.kevintherover.robot.vision.EyeWorker
+import dev.kevintherover.robot.vision.backLensFov
+import dev.kevintherover.robot.vision.createEye
 import dev.kevintherover.robot.protocol.POWER_AWAKE
 import dev.kevintherover.robot.protocol.POWER_STANDBY
 import dev.kevintherover.robot.protocol.StopCommand
@@ -76,6 +84,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
  * Asleep: off. The channel is closed, so only a tap on the phone wakes it.
@@ -168,6 +177,20 @@ class RobotRuntime(private val app: Application) {
     @Volatile private var autoSample = AutoSample(mode = "manual", rev = 0)
     private var pilotShown = PilotStatus()
     @Volatile private var lastPhone: PhoneSample? = null
+    private val eyePrefs = app.getSharedPreferences("kevin-eyes", Context.MODE_PRIVATE)
+    /** Null until there is a model, see createEye. */
+    private val eyes: EyeWorker? = createEye(app)?.let { eye ->
+        val fov = backLensFov(app) ?: CameraRig.DEFAULT_FOV
+        val height = eyePrefs.getInt(EYE_HEIGHT, (CameraRig.DEFAULT_HEIGHT_M * 100).toInt())
+        EyeWorker(
+            eye = eye,
+            executor = Executors.newSingleThreadExecutor { Thread(it, "kevin-eyes") },
+            clock = SystemClock::elapsedRealtime,
+            pitch = { sensors?.position()?.motion?.pitch },
+        ).also { it.rig = CameraRig(height / 100.0, fov) }
+    }
+    /** A new model only watches until somebody trusts it with the brake. */
+    @Volatile private var eyeUse = EyeUse.of(eyePrefs.getString(EYE_USE, null)) ?: EyeUse.Watch
     private val mission = Mutex()
     // Trips: written on their own IO coroutine, uploaded when there is internet.
     private val tripStore = TripStore(app.filesDir)
@@ -515,6 +538,8 @@ class RobotRuntime(private val app: Application) {
             onCovered = { onTamper("covered") },
             exportLogs = { hours -> KevinLog.export(hours) },
             driving = { currentDrive() != null },
+            eyes = eyes,
+            seeing = { eyeUse != EyeUse.Off && !cameraMode },
             onStage = { stage ->
                 callStage = stage
                 val failed = listOf("no route", "failed", "lost").any { it in stage }
@@ -613,7 +638,40 @@ class RobotRuntime(private val app: Application) {
             batteryLow = phone != null && phone.battery < AUTO_MIN_BATTERY && !phone.charging,
             hot = phone?.thermal == "severe",
             place = here?.place(),
+            view = eyes?.view?.takeIf { call?.facing == "back" },
+            eyes = if (eyes == null) EyeUse.Off else eyeUse,
+            lookMs = eyes?.intervalMs ?: 0,
         )
+    }
+
+    private fun viewSample(): ViewSample? {
+        val worker = eyes ?: return null
+        val view = worker.view?.takeIf { SystemClock.elapsedRealtime() - it.atMs <= Pilot.VIEW_AGE_MS }
+        return ViewSample(
+            eye = worker.name,
+            use = eyeUse.wire,
+            heightCm = (worker.rig.height * 100).roundToInt(),
+            costMs = worker.costMs.roundToInt(),
+            everyMs = worker.intervalMs.toInt(),
+            left = view?.let { rounded(it.left, 1) },
+            center = view?.let { rounded(it.center, 1) },
+            right = view?.let { rounded(it.right, 1) },
+        )
+    }
+
+    private fun onEye(command: EyeCommand) {
+        val worker = eyes ?: return
+        val edit = eyePrefs.edit()
+        EyeUse.of(command.use)?.let {
+            eyeUse = it
+            edit.putString(EYE_USE, it.wire)
+        }
+        command.heightCm?.let {
+            worker.rig = worker.rig.copy(height = it / 100.0)
+            edit.putInt(EYE_HEIGHT, it)
+        }
+        edit.apply()
+        Log.i(TAG, "eyes: ${eyeUse.wire}, camera ${worker.rig.height} m high")
     }
 
     /** After anything that can change who drives: the log, mission control, and the beeps. */
@@ -695,6 +753,7 @@ class RobotRuntime(private val app: Application) {
         val motion = position?.motion
         val motors = board
         val state = motors?.snapshot
+        val view = eyes?.view
         val sent = motors?.lastWrite
         KevinLog.drive(
             DriveLine(
@@ -717,6 +776,10 @@ class RobotRuntime(private val app: Application) {
                 pitch = motion?.let { rounded(it.pitch, 1) },
                 roll = motion?.let { rounded(it.roll, 1) },
                 bump = motion?.bump,
+                freeL = view?.let { rounded(it.left, 1) },
+                free = view?.let { rounded(it.center, 1) },
+                freeR = view?.let { rounded(it.right, 1) },
+                freeAgeMs = view?.let { now - it.atMs },
                 lat = gps?.let { rounded(it.lat, 7) },
                 lon = gps?.let { rounded(it.lon, 7) },
                 acc = gps?.let { rounded(it.acc, 1) },
@@ -754,6 +817,7 @@ class RobotRuntime(private val app: Application) {
             val phone = sample?.phone
             fallen = sample?.motion?.flipped == true
             lastPhone = phone
+            if (phone != null) eyes?.thermal = phone.thermal
             // Camera mode: a phone tilted or turned away from where it was set up.
             val tilt = sample?.motion
             if (cameraMode && tilt != null) {
@@ -798,6 +862,7 @@ class RobotRuntime(private val app: Application) {
                 },
                 media = active?.media(),
                 auto = if (cameraMode) null else autoSample,
+                view = if (cameraMode) null else viewSample(),
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
@@ -908,6 +973,7 @@ class RobotRuntime(private val app: Application) {
                 }
                 tellAuto()
             }
+            is EyeCommand -> onEye(command)
             is AutoCommand -> {
                 if (cameraMode) return
                 val sense = pilotSense(now)
@@ -1046,6 +1112,8 @@ class RobotRuntime(private val app: Application) {
         /** Below this percent Auto does not start, and pauses. */
         const val AUTO_MIN_BATTERY = 10
         const val BEEP_VOLUME = 80
+        const val EYE_USE = "use"
+        const val EYE_HEIGHT = "height-cm"
         /**
          * Record and upload a ~10 s clip for each camera event. Off for now: events are still
          * written (and e-mailed) without a clip. Clips already waiting on the phone still go up.

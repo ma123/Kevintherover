@@ -180,7 +180,7 @@ The phone sends its state at every change, and in telemetry as `auto` (left out 
 
 `mode` is `manual`, `auto`, or `paused`. `rev` rises with every change; an older one is ignored. After a start or resume Kevin waits 2 s, beeps, and shows his round-eyed face. Any non-zero drive takes over at once (`manual`, `taken_over`). He never returns to Auto by himself: `resume` goes on straight ahead from where he then stands, for the time that was left.
 
-The state also has `routes` (this app can drive a route; mission control offers the planner only then), `north` (he knows where north is), and on a route `points`, `point` (the one he drives to, from 1), `metersLeft`, and `phase`: `north`, `turn`, `gps` (standing, waiting for GPS), or nothing while he drives.
+The state also has `routes` (this app can drive a route; mission control offers the planner only then), `north` (he knows where north is), and on a route `points`, `point` (the one he drives to, from 1), `metersLeft`, and `phase`: `north`, `turn`, `gps` (standing, waiting for GPS), `blocked` or `blind` (see Eyes, also when driving straight), or nothing while he drives.
 
 How a route is driven (`Route.kt`, `Pilot.kt`):
 
@@ -204,7 +204,40 @@ How a route is driven (`Route.kt`, `Pilot.kt`):
 | `gps`, `north` | no GPS good enough; north not found within 10 m or 40 s |
 | `corridor`, `far` | 15 m beside the line; the next point is out of range |
 | `stuck` | wheels turn and GPS moves less than 1.5 m in 15 s, or the route takes far too long |
+| `blocked` | something in front of him for 20 s (only with the brake on, see Eyes) |
+| `blind` | the brake is on and the camera or the model gives nothing fresh, or too slowly |
 | `driving` | refused: the operator is driving right now |
+
+## Eyes
+
+Everything for seeing the ground is in place except the model. `createEye` in `vision/Eye.kt` returns null, so today no picture is touched, telemetry has no `view`, and Auto drives as before.
+
+The way from picture to wheels:
+
+1. `RobotCall.kt` takes frames of the back camera during a call, only when the model is free, at most 5 a second.
+2. `EyeFrames.kt` makes them small, upright, and RGB, in the size the model asks for.
+3. The model (`Eye`) says for each cell what is there: `Free`, `Rough`, `Obstacle`, `Living`, `Water`, or `Unknown`. All but the first two block; not sure counts as blocked.
+4. `Clearance.kt` turns that into free metres left, ahead, and right, up to 8, from the camera's height, its tilt, and the lens angle Android gives. Sideways lean is not corrected.
+5. `Pilot.kt` decides. `EyeWorker.kt` runs the model on its own thread and rests as long as it works, twice as long on a warm phone.
+
+To add a model: write an `Eye`, return it from `createEye`. It starts in `watch`.
+
+Telemetry then has:
+
+```json
+{ "view": { "eye": "model 1", "use": "watch", "heightCm": 20, "costMs": 60, "everyMs": 200, "left": 8, "center": 2.4, "right": 8 } }
+```
+
+Without `left`, `center`, and `right` there is nothing fresh. Mission control sets it with:
+
+```json
+{ "t": "eye", "use": "brake" }
+{ "t": "eye", "heightCm": 18 }
+```
+
+- `off`: the model does not run. `watch`: shown and logged, changes nothing. `brake`: Auto slows to 30 at 2.5 m, stands at 0.8 m, goes on at 1.1 m, and pauses after 20 s. The operator's own driving is never braked.
+- With `brake` and looks more than 250 ms apart, at most 35; more than 500 ms, Auto does not start. A view older than 1 s makes him stand, after 10 s pause.
+- The phone keeps both settings. Height is 3 to 150 cm.
 
 ## Logs
 
@@ -232,7 +265,7 @@ The zip has `about.txt` and the files from the app's private `files/logs`, oldes
 | File | One line is | Written |
 | --- | --- | --- |
 | `events-<utc>.jsonl` | `ts`, `level` (`i`, `w`, `e`), `tag`, `text`, `error` | every log call of the app: link, stops, the 500 ms watchdog, board and sensor events, a status line a minute, why the app ended last time |
-| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `yaw`, `yawWant`, `north`, `point`, `left`, `phase`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
+| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `yaw`, `yawWant`, `north`, `point`, `left`, `phase`, `freeL`, `free`, `freeR`, `freeAgeMs`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
 | `crash-<utc>.txt` | a stack trace | when the app crashes |
 
 `by` is who turns the wheels: `operator`, `auto`, or `nobody`. `yaw` and `yawWant` are the heading Auto steers by and the one it holds; they come from the gyroscope, so their zero is not north; `yaw` plus `north` is degrees from north, once GPS has shown it. `l`/`r` are what was asked for, `sent` the last line Bluetooth took for the board, `sentAgoMs` how long before. A missing reading is left out. Sign-in tokens, keys, and pairing codes are taken out before a line is written. The same zip, for the last 7 days, comes from Share logs on the phone's screen.

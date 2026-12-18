@@ -45,6 +45,11 @@ data class DriveLine(
     val pitch: Double? = null,
     val roll: Double? = null,
     val bump: Boolean? = null,
+    /** Free metres the camera sees left, ahead, and right, and how old that is. */
+    val freeL: Double? = null,
+    val free: Double? = null,
+    val freeR: Double? = null,
+    val freeAgeMs: Long? = null,
     val lat: Double? = null,
     val lon: Double? = null,
     val acc: Double? = null,

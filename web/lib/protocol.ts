@@ -115,6 +115,9 @@ export type AutoCommand =
   /** Points on the map as [latitude, longitude], 1 to 20. */
   | { t: "auto"; action: "start"; id: string; n: number; speed: number; route: [number, number][] }
   | { t: "auto"; action: "pause" | "resume"; id: string; n: number };
+export type EyeUse = "off" | "watch" | "brake";
+/** How the phone uses what its camera sees, and how high the camera sits. */
+export type EyeCommand = { t: "eye"; use?: EyeUse; heightCm?: number };
 /** Still here. The phone pauses Auto after 2 s without a word. */
 export type WatchCommand = { t: "watch" };
 export type CamCommand = { t: "cam"; facing: CameraFacing };
@@ -135,6 +138,7 @@ export type OperatorCommand =
   | StopCommand
   | AutoCommand
   | WatchCommand
+  | EyeCommand
   | CamCommand
   | QualityCommand
   | MicCommand
@@ -208,6 +212,20 @@ export type MediaSample = {
   lossPct: number;
 };
 
+/** What the phone's camera sees on the ground, in free metres. No metres: nothing fresh. */
+export type ViewSample = {
+  /** The model's name. */
+  eye: string;
+  use: EyeUse;
+  heightCm: number;
+  /** One look, and the time between two. */
+  costMs: number;
+  everyMs: number;
+  left?: number;
+  center?: number;
+  right?: number;
+};
+
 export type AutoMode = "manual" | "auto" | "paused";
 
 /** Who drives. The phone decides; mission control asks and shows. */
@@ -247,6 +265,8 @@ export type TelemetryMessage = {
   media?: MediaSample;
   /** Left out by an older app, and in camera mode. */
   auto?: AutoSample;
+  /** Left out by an app without a model, and in camera mode. */
+  view?: ViewSample;
   uptimeS?: number;
 };
 
@@ -364,6 +384,15 @@ export function parseOperatorCommand(value: unknown): OperatorCommand | null {
   if (!isRecord(value)) return null;
   if (value.t === "stop") return value.soft === true ? { t: "stop", soft: true } : { t: "stop" };
   if (value.t === "watch") return { t: "watch" };
+  if (value.t === "eye") {
+    const use = oneOf(value.use, EYE_USES);
+    if (value.use !== undefined && !use) return null;
+    const heightCm = num(value.heightCm);
+    const command: EyeCommand = { t: "eye" };
+    if (use) command.use = use;
+    if (heightCm !== null) command.heightCm = heightCm;
+    return use || heightCm !== null ? command : null;
+  }
   if (value.t === "auto") {
     const action = oneOf(value.action, ["start", "pause", "resume"] as const);
     const id = text(value.id);
@@ -540,6 +569,27 @@ function mediaOf(value: unknown): MediaSample | undefined {
   return sample;
 }
 
+const EYE_USES = ["off", "watch", "brake"] as const;
+
+function viewOf(value: unknown): ViewSample | undefined {
+  if (!isRecord(value)) return undefined;
+  const use = oneOf(value.use, EYE_USES);
+  const eye = text(value.eye);
+  if (!use || !eye) return undefined;
+  const view: ViewSample = {
+    eye,
+    use,
+    heightCm: num(value.heightCm) ?? 0,
+    costMs: num(value.costMs) ?? 0,
+    everyMs: num(value.everyMs) ?? 0,
+  };
+  for (const lane of ["left", "center", "right"] as const) {
+    const meters = num(value[lane]);
+    if (meters !== null) view[lane] = Math.max(0, meters);
+  }
+  return view;
+}
+
 function autoOf(value: unknown): AutoSample | undefined {
   if (!isRecord(value)) return undefined;
   const mode = oneOf(value.mode, ["manual", "auto", "paused"] as const);
@@ -610,6 +660,8 @@ export function parseRobotMessage(value: unknown): RobotMessage | null {
   if (media) message.media = media;
   const auto = autoOf(value.auto);
   if (auto) message.auto = auto;
+  const view = viewOf(value.view);
+  if (view) message.view = view;
   if (uptimeS !== null && value.uptimeS !== undefined) message.uptimeS = uptimeS;
   return message;
 }

@@ -7,6 +7,7 @@ import {
   STOP_REPEATS,
   parseRobotMessage,
   type AutoSample,
+  type EyeUse,
   type CameraFacing,
   type OperatorCommand,
   type PowerCommand,
@@ -152,6 +153,12 @@ export class RobotConnection {
     this.stop();
     this.sendCommand({ t: "board_release" });
     return true;
+  }
+
+  setEyes(change: { use?: EyeUse; heightCm?: number }): void {
+    if (this.snapshot.link !== "live") return;
+    // Telemetry shows what the phone took over; a lost one is simply pressed again.
+    this.sendCommand({ t: "eye", ...change });
   }
 
   /** The phone's logs of the last hours (null: all). Null when no call is live. */
