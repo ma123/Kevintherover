@@ -7,6 +7,7 @@ import { setRobotMode, signOut } from "@/app/app/actions";
 import { SiteHeader } from "@/components/SiteHeader";
 import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
+import { RobotLogs } from "@/components/mission/RobotLogs";
 import { RobotVideo } from "@/components/mission/RobotVideo";
 import { BoardPicker } from "@/components/mission/BoardPicker";
 import { CameraEvents } from "@/components/mission/CameraEvents";
@@ -1207,6 +1208,12 @@ export function MissionControl({
 
               {selected && showTools && !immersive ? (
                 <div id="robot-tools" className="border-t-2 border-ink px-4 pb-4">
+                  <RobotLogs
+                    key={selected.id}
+                    name={selected.name}
+                    live={live}
+                    onDownload={(hours, onProgress) => fleet.downloadLogs(selected.id, hours, onProgress)}
+                  />
                   <RobotTools id={selected.id} name={selected.name} />
                 </div>
               ) : null}

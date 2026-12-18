@@ -3,7 +3,7 @@ package dev.kevintherover.robot.trip
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import android.util.Log
+import dev.kevintherover.robot.log.Log
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.CancellationException

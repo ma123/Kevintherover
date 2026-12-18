@@ -1,6 +1,6 @@
 package dev.kevintherover.robot.watch
 
-import android.util.Log
+import dev.kevintherover.robot.log.Log
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType

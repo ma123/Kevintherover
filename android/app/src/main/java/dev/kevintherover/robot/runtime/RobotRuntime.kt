@@ -3,7 +3,6 @@ package dev.kevintherover.robot.runtime
 import android.app.Application
 import android.content.Intent
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.kevintherover.robot.BuildConfig
 import dev.kevintherover.robot.ble.MotorBoard
@@ -12,6 +11,11 @@ import dev.kevintherover.robot.call.SignalLink
 import dev.kevintherover.robot.drive.BoardPacer
 import dev.kevintherover.robot.drive.STOP_LINE
 import dev.kevintherover.robot.drive.boardLine
+import dev.kevintherover.robot.log.DriveLine
+import dev.kevintherover.robot.log.DriveLogPacer
+import dev.kevintherover.robot.log.KevinLog
+import dev.kevintherover.robot.log.Log
+import dev.kevintherover.robot.log.rounded
 import dev.kevintherover.robot.net.fetchRobotMode
 import dev.kevintherover.robot.net.batteryNow
 import dev.kevintherover.robot.net.registerDevice
@@ -466,6 +470,7 @@ class RobotRuntime(private val app: Application) {
             onCommand = { command -> onCommand(command) },
             onLink = { live ->
                 val arrived = live && !linkLive
+                if (live != linkLive) Log.i(TAG, if (live) "link live" else "link lost")
                 linkLive = live
                 if (arrived) helloUntil = SystemClock.elapsedRealtime() + HELLO_MS
                 if (!live) listening = false
@@ -486,6 +491,8 @@ class RobotRuntime(private val app: Application) {
             // With clips off, frames are not copied for them at all.
             watchFrames = if (CLIPS_ENABLED) motionClips else null,
             onCovered = { onTamper("covered") },
+            exportLogs = { hours -> KevinLog.export(hours) },
+            driving = { currentDrive() != null },
             onStage = { stage ->
                 callStage = stage
                 val failed = listOf("no route", "failed", "lost").any { it in stage }
@@ -542,18 +549,86 @@ class RobotRuntime(private val app: Application) {
     private suspend fun safetyLoop() {
         // One pacer per loop: a new loop (a new board after standby) sends its first line at once.
         val pacer = BoardPacer()
+        val logPacer = DriveLogPacer()
+        var wasDriving = false
         while (scope.isActive) {
             val now = SystemClock.elapsedRealtime()
             val line = synchronized(driveLock) {
                 boardLine(linkLive, lastDriveAt, now, left, right)
             }
             pacer.next(line, now)?.let { board?.send(it) }
+            val driving = line != STOP_LINE
+            // Not a stop from the operator (that clears lastDriveAt): the commands just ended.
+            if (wasDriving && !driving && linkLive && synchronized(driveLock) { lastDriveAt } != 0L) {
+                Log.w(TAG, "watchdog: no drive for $DRIVE_WATCHDOG_MS ms, wheels stopped")
+            }
+            wasDriving = driving
+            logDrive(logPacer, now)
             delay(50)
         }
     }
 
+    /** One line of the drive log when it is due. The wheels come first: this only hands it over. */
+    private fun logDrive(pacer: DriveLogPacer, now: Long) {
+        val drive = currentDrive()
+        val moving = drive != null && (drive.first != 0 || drive.second != 0)
+        when (pacer.next(now, linkLive && !cameraMode, moving)) {
+            DriveLogPacer.Step.Skip -> return
+            DriveLogPacer.Step.End -> {
+                KevinLog.endDrive()
+                return
+            }
+            DriveLogPacer.Step.Write -> Unit
+        }
+        val position = sensors?.position()
+        val gps = position?.gps
+        val motion = position?.motion
+        val motors = board
+        val state = motors?.snapshot
+        val sent = motors?.lastWrite
+        KevinLog.drive(
+            DriveLine(
+                ts = System.currentTimeMillis(),
+                by = if (drive != null) "operator" else "nobody",
+                link = linkLive,
+                l = drive?.first ?: 0,
+                r = drive?.second ?: 0,
+                sent = sent?.first,
+                sentAgoMs = sent?.let { now - it.second },
+                ble = state?.ble,
+                motorMv = state?.motorMv?.takeIf { it > 0 },
+                heading = motion?.let { rounded(it.heading, 1) },
+                pitch = motion?.let { rounded(it.pitch, 1) },
+                roll = motion?.let { rounded(it.roll, 1) },
+                bump = motion?.bump,
+                lat = gps?.let { rounded(it.lat, 7) },
+                lon = gps?.let { rounded(it.lon, 7) },
+                acc = gps?.let { rounded(it.acc, 1) },
+                speed = gps?.let { rounded(it.speed, 2) },
+                bearing = gps?.let { rounded(it.bearing, 1) },
+                fix = gps?.fix,
+                rttMs = call?.media()?.rttMs?.takeIf { linkLive && it > 0 },
+            ),
+        )
+    }
+
+    /** Once a minute while awake: the slow things that explain a bad drive afterwards. */
+    private fun logStatus(message: TelemetryMessage) {
+        val phone = message.phone
+        val net = message.net
+        val free = Runtime.getRuntime().let { it.maxMemory() - it.totalMemory() + it.freeMemory() } / 1_048_576
+        Log.i(
+            TAG,
+            "status: battery ${phone?.battery}%${if (phone?.charging == true) " charging" else ""}, " +
+                "${phone?.batteryTempC} C, thermal ${phone?.thermal}, " +
+                "${net?.type} ${net?.signalDbm} dBm, board ${message.board?.ble ?: "none"}, " +
+                "gps ${if (message.gps?.fix == true) "${message.gps.acc} m" else "no fix"}, free memory $free MB",
+        )
+    }
+
     private suspend fun telemetryLoop() {
         val started = SystemClock.elapsedRealtime()
+        var statusAt = 0L
         while (scope.isActive) {
             val active = call
             active?.refreshMedia()
@@ -608,6 +683,11 @@ class RobotRuntime(private val app: Application) {
                 uptimeS = (SystemClock.elapsedRealtime() - started) / 1000,
             )
             active?.sendTelemetry(message)
+            val tick = SystemClock.elapsedRealtime()
+            if (statusAt == 0L || tick - statusAt >= STATUS_LOG_MS) {
+                statusAt = tick
+                logStatus(message)
+            }
             // Camera mode: the phone watches for motion, through the call's camera during a call.
             active?.setWatching(cameraMode)
             // A camera stands still: no trips.
@@ -685,6 +765,7 @@ class RobotRuntime(private val app: Application) {
             is DriveCommand -> {
                 // Camera mode: an old mission control tab may still send drives.
                 if (cameraMode) return
+                if (currentDrive() == null) Log.i(TAG, "drive starts: ${command.l} ${command.r}")
                 synchronized(driveLock) {
                     left = command.l
                     right = command.r
@@ -692,6 +773,10 @@ class RobotRuntime(private val app: Application) {
                 }
             }
             is StopCommand -> {
+                // Every stop comes three times; only the one that stops the wheels is news.
+                if (currentDrive() != null) {
+                    Log.i(TAG, if (command.n == null) "stop: the call ended" else "stop from the operator")
+                }
                 synchronized(driveLock) { lastDriveAt = 0L }
                 board?.send(STOP_LINE)
             }
@@ -743,6 +828,8 @@ class RobotRuntime(private val app: Application) {
     }
 
     private fun onRobotEvent(kind: String) {
+        // In the log too: the call only carries it when somebody is there.
+        Log.w(TAG, "event $kind")
         if (kind == "bump" || kind == "flipped") scaredUntil = SystemClock.elapsedRealtime() + 2_000
         if (kind == "ble_lost") worriedUntil = SystemClock.elapsedRealtime() + WORRIED_MS
         if (kind == "ble_ok") worriedUntil = 0L
@@ -809,6 +896,7 @@ class RobotRuntime(private val app: Application) {
         const val TAG = "Kevin"
         /** A camera says it is alive this often; the server calls it offline after 5 minutes. */
         const val HEARTBEAT_MS = 60_000L
+        const val STATUS_LOG_MS = 60_000L
         /**
          * Record and upload a ~10 s clip for each camera event. Off for now: events are still
          * written (and e-mailed) without a clip. Clips already waiting on the phone still go up.

@@ -1,5 +1,6 @@
 import { nextBackoffMs } from "@/lib/drive";
 import type { IceServer } from "@/lib/ice";
+import type { LogProgress } from "@/lib/log-transfer";
 import {
   DATA_CHANNEL,
   DRIVE_HZ,
@@ -14,6 +15,7 @@ import {
   type SignalMessage,
 } from "@/lib/protocol";
 import { CandidateBuffer } from "@/lib/rtc/candidates";
+import { downloadLogs, type LogDownload } from "@/lib/rtc/log-download";
 import type { SignalingPort } from "@/lib/rtc/port";
 import { emptySnapshot, type ConnectionSnapshot } from "@/lib/rtc/snapshot";
 
@@ -46,6 +48,7 @@ export class RobotConnection {
   private endedSession: string | null = null;
   private pc: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
+  private logs: LogDownload | null = null;
   private audioSender: RTCRtpSender | null = null;
   private remote = new MediaStream();
   private pipStream = new MediaStream();
@@ -134,6 +137,16 @@ export class RobotConnection {
     this.stop();
     this.sendCommand({ t: "board_release" });
     return true;
+  }
+
+  /** The phone's logs of the last hours (null: all). Null when no call is live. */
+  downloadLogs(hours: number | null, onProgress: (progress: LogProgress) => void): LogDownload | null {
+    if (this.snapshot.link !== "live" || !this.pc) return null;
+    this.trace("log download");
+    // One at a time, as on the phone.
+    this.logs?.cancel("Another download started.");
+    this.logs = downloadLogs(this.pc, hours, onProgress);
+    return this.logs;
   }
 
   setRobotMic(on: boolean): void {
@@ -478,6 +491,9 @@ export class RobotConnection {
     if (sendBye && this.session) this.sendSignal({ type: "bye", session: this.session });
     if (this.session) this.endedSession = this.session;
     this.session = null;
+    // Closing the call from this side does not fire the channel's own close event.
+    this.logs?.cancel("The call dropped. Try again once Kevin is live.");
+    this.logs = null;
     this.channel?.close();
     this.channel = null;
     this.pc?.close();

@@ -1,6 +1,6 @@
 package dev.kevintherover.robot.call
 
-import android.util.Log
+import dev.kevintherover.robot.log.Log
 import dev.kevintherover.robot.protocol.MODE_EVENT
 import dev.kevintherover.robot.protocol.POWER_EVENT
 import dev.kevintherover.robot.protocol.SIGNAL_EVENT
@@ -166,13 +166,13 @@ class SignalLink(
                 link.broadcastFlow(SIGNAL_EVENT).collect { broadcast ->
                     val payload = (broadcast.payload as? BroadcastPayload.Json)?.value
                     if (payload == null) {
-                        Log.w(TAG, "signal with a non-JSON payload: ${broadcast.payload}")
+                        Log.w(TAG, "signal with a non-JSON payload")
                         onStatus("unreadable")
                         return@collect
                     }
                     val message = parseSignal(payload)
                     if (message == null) {
-                        Log.w(TAG, "signal I could not parse: $payload")
+                        Log.w(TAG, "signal I could not parse, ${payload.toString().length} characters")
                         onStatus("unreadable")
                         return@collect
                     }

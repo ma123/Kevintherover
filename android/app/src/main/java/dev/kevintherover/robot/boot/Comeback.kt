@@ -8,10 +8,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import dev.kevintherover.robot.MainActivity
 import dev.kevintherover.robot.R
+import dev.kevintherover.robot.log.Log
 import dev.kevintherover.robot.runtime.RobotRuntime
 
 /**

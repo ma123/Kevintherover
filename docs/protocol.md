@@ -152,6 +152,37 @@ Operator commands:
 
 A connected HM-10 does not advertise, so mission control also lists boards that other robots of the fleet report as `board.id`. Taking one, or swapping boards between two robots, sends `board_release` to the robot holding it, waits 1.5 s, then sends `board` to the new one.
 
+## Logs
+
+Mission control downloads the phone's logs over the live call. It opens a second data channel named `logs`, ordered and reliable (the `control` channel drops lost messages, a file may not), and sends one request. No new offer is needed. A phone with an older app ignores the channel; mission control gives up after 10 s.
+
+```json
+{ "t": "logs", "hours": 24 }
+```
+
+Without `hours`, everything. The phone answers on the same channel:
+
+```json
+{ "t": "logs_wait", "reason": "packing" }
+{ "t": "logs", "name": "kevin-logs-20261218-134400.zip", "size": 1234567 }
+{ "t": "logs_end" }
+{ "t": "logs_error", "reason": "empty" }
+```
+
+- `logs_wait` with `packing` comes at once. The header `logs` follows when the zip is ready, then `size` bytes in binary messages of at most 16 kB, then `logs_end`.
+- While the wheels turn the phone holds the download back and sends `logs_wait` with `driving` about every 5 s. At most about 256 kB wait in the channel.
+- `logs_error` is `empty` or `failed`. Closing the channel cancels. One download at a time: a new channel replaces the old one.
+
+The zip has `about.txt` and the files from the app's private `files/logs`, oldest deleted first above 200 MB:
+
+| File | One line is | Written |
+| --- | --- | --- |
+| `events-<utc>.jsonl` | `ts`, `level` (`i`, `w`, `e`), `tag`, `text`, `error` | every log call of the app: link, stops, the 500 ms watchdog, board and sensor events, a status line a minute, why the app ended last time |
+| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
+| `crash-<utc>.txt` | a stack trace | when the app crashes |
+
+`by` is who turns the wheels: `operator` or `nobody`. `l`/`r` are what was asked for, `sent` the last line Bluetooth took for the board, `sentAgoMs` how long before. A missing reading is left out. Sign-in tokens, keys, and pairing codes are taken out before a line is written. The same zip, for the last 7 days, comes from Share logs on the phone's screen.
+
 ## BLE
 
 The phone picks whichever profile the board exposes.

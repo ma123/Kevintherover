@@ -6,8 +6,10 @@ import type { DriveCommandValue } from "@/lib/drive";
 import type { Database } from "@/lib/database";
 import type { IceServer } from "@/lib/ice";
 import type { CameraFacing, PowerCommand, RobotMode } from "@/lib/protocol";
+import type { LogProgress } from "@/lib/log-transfer";
 import { fetchIceServers } from "@/lib/rtc/ice-client";
 import { FleetManager } from "@/lib/rtc/FleetManager";
+import type { LogDownload } from "@/lib/rtc/log-download";
 import { openRobotChannel } from "@/lib/rtc/signaling";
 import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
 import { createClient } from "@/lib/supabase/client";
@@ -107,6 +109,9 @@ export function useFleet(robotIds: string[]) {
     },
     releaseBoard(robotId: string): boolean {
       return managerRef.current?.releaseBoard(robotId) ?? false;
+    },
+    downloadLogs(id: string, hours: number | null, onProgress: (progress: LogProgress) => void): LogDownload | null {
+      return managerRef.current?.downloadLogs(id, hours, onProgress) ?? null;
     },
     takeOver(id: string) {
       managerRef.current?.takeOver(id);

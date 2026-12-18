@@ -262,6 +262,7 @@ private fun StandbyScreen(onWake: () -> Unit, onOff: () -> Unit) {
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { onOff() }) }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         )
+        ShareLogs(color = Cream.copy(alpha = 0.35f), modifier = Modifier.padding(top = 12.dp))
     }
 }
 
@@ -280,6 +281,7 @@ private fun AsleepScreen(onWake: () -> Unit) {
         ) {
             Text("Wake me", fontFamily = Grotesk, fontSize = 18.sp)
         }
+        ShareLogs(color = Ink.copy(alpha = 0.6f), modifier = Modifier.padding(top = 12.dp))
     }
 }
 
@@ -320,6 +322,7 @@ private fun FaceScreen(state: UiState, onToggle: () -> Unit) {
                     StatusChip(state.net, ok = state.net != "No network")
                     StatusChip(state.operator, ok = state.operator == "Operator here")
                 }
+                ShareLogs(color = Ink.copy(alpha = 0.6f))
             }
             state.message?.let { note ->
                 Text(

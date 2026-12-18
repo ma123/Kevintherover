@@ -65,6 +65,7 @@ It is not a full recorder: no continuous recording, no push notifications yet, n
 - Three layers of failsafe: the browser stops on release or hidden tab, the phone stops after 500 ms without commands, the board after 400 ms.
 - Telemetry about once a second: GPS, heading, tilt, bumps, phone battery and heat, network, motor-pack voltage.
 - Trips are logged on the phone and uploaded afterwards, with route, speed, and voltage charts. A trip can be made public.
+- The phone keeps its own logs (events, crashes, 10 samples a second while driving): tap Share logs on its screen, or download them in mission control under Settings.
 - An animated face on the phone screen that reacts to what is happening.
 
 ## How it works

@@ -7,6 +7,7 @@ import {
   type SignalMessage,
 } from "@/lib/protocol";
 import type { IceServer } from "@/lib/ice";
+import { LOGS_CHANNEL } from "@/lib/log-transfer";
 import { CandidateBuffer } from "@/lib/rtc/candidates";
 import type { SignalingPort } from "@/lib/rtc/port";
 import { readOutboundVideo, type OutboundVideoStats } from "@/lib/rtc/media-stats";
@@ -192,6 +193,10 @@ export class RobotEndpoint {
       this.opts.onAudio(event.streams[0] ?? new MediaStream([event.track]));
     };
     pc.ondatachannel = (event) => {
+      if (event.channel.label === LOGS_CHANNEL) {
+        answerWithSampleLogs(event.channel);
+        return;
+      }
       if (event.channel.label !== DATA_CHANNEL.label) return;
       this.channel = event.channel;
       event.channel.onmessage = (incoming) => this.onData(incoming.data);
@@ -292,4 +297,17 @@ export class RobotEndpoint {
     }
     this.opts.signaling.send(message);
   }
+}
+
+/** The simulator keeps no logs: it sends an empty zip, so the download can be tried. */
+function answerWithSampleLogs(channel: RTCDataChannel): void {
+  channel.onmessage = () => {
+    // The end record of a zip with no files.
+    const zip = new Uint8Array(22);
+    zip.set([0x50, 0x4b, 0x05, 0x06]);
+    channel.send(JSON.stringify({ t: "logs_wait", reason: "packing" }));
+    channel.send(JSON.stringify({ t: "logs", name: "kevin-logs-simulator.zip", size: zip.byteLength }));
+    channel.send(zip);
+    channel.send(JSON.stringify({ t: "logs_end" }));
+  };
 }
