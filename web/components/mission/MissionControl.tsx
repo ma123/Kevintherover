@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { AddRobotForm, RobotTools } from "@/components/mission/Garage";
 import { Joystick } from "@/components/mission/Joystick";
 import { RobotLogs } from "@/components/mission/RobotLogs";
+import { RoutePlanner } from "@/components/mission/RoutePlanner";
 import { RobotVideo } from "@/components/mission/RobotVideo";
 import { AutoPanel, ModeBadge } from "@/components/mission/AutoPanel";
 import { BoardPicker } from "@/components/mission/BoardPicker";
@@ -37,6 +38,9 @@ import {
   type Tone,
 } from "@/lib/telemetry-view";
 import type { MapMarker } from "@/components/mission/FleetMap";
+import { ROUTE_MAX_POINTS, type RoutePoint } from "@/lib/route";
+
+const NO_POINTS: RoutePoint[] = [];
 
 const FleetMap = dynamic(
   () => import("@/components/mission/FleetMap").then((mod) => mod.FleetMap),
@@ -113,6 +117,9 @@ export function MissionControl({
   const fleet = useFleet(ids);
   const snapshots = fleet.snapshots;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** Points on the map for each robot, and whether the map takes new ones. */
+  const [routes, setRoutes] = useState<Record<string, RoutePoint[]>>({});
+  const [planning, setPlanning] = useState(false);
   const [limitPct, setLimitPct] = useState(50);
   const [stick, setStick] = useState<Stick | null>(null);
   const [wheels, setWheels] = useState<DriveCommandValue>({ l: 0, r: 0 });
@@ -442,6 +449,10 @@ export function MissionControl({
   const trail = selectedId ? (trails[selectedId] ?? []) : [];
   const drivenKm = trailMeters(trail, metersBetween) / 1000;
   const live = selectedSnap?.link === "live";
+  const auto = live && !cameraMode ? (selectedSnap?.auto ?? null) : null;
+  const route = selectedId ? (routes[selectedId] ?? NO_POINTS) : NO_POINTS;
+  // Points move only before he sets off: what is on the map is what he was sent.
+  const editing = planning && auto !== null && auto.routes === true && auto.mode !== "auto" && !auto.canResume && selectedSnap?.autoAsk !== "waiting";
 
   // Left out of telemetry by a phone without a flash.
   const hasLight = telemetry?.media?.torch !== undefined;
@@ -1262,7 +1273,41 @@ export function MissionControl({
                     : "No position yet"}
                 </span>
               </div>
-              <FleetMap markers={markers} trail={trail} />
+              <FleetMap
+                markers={markers}
+                trail={trail}
+                className={planning && auto ? "h-80 lg:h-96" : undefined}
+                plan={{
+                  points: auto ? route : NO_POINTS,
+                  next: auto?.points ? (auto.point ?? 0) : 0,
+                  from: telemetry?.gps?.fix ? [telemetry.gps.lat, telemetry.gps.lon] : null,
+                  onAdd:
+                    editing && selectedId
+                      ? (lat, lon) =>
+                          setRoutes((current) => {
+                            const points = current[selectedId] ?? NO_POINTS;
+                            if (points.length >= ROUTE_MAX_POINTS) return current;
+                            return { ...current, [selectedId]: [...points, { lat, lon }] };
+                          })
+                      : null,
+                }}
+              />
+              {selected && auto ? (
+                <RoutePlanner
+                  key={selected.id}
+                  name={selected.name}
+                  auto={auto}
+                  ask={selectedSnap?.autoAsk ?? null}
+                  gps={telemetry?.gps ?? null}
+                  limitPct={limitPct}
+                  planning={planning}
+                  points={route}
+                  onPlanning={setPlanning}
+                  onPoints={(points) => setRoutes((current) => ({ ...current, [selected.id]: points }))}
+                  onRequest={(request) => fleet.auto(request)}
+                  onStop={() => fleet.stopSelected()}
+                />
+              ) : null}
               <p className="border-t-2 border-ink px-3 py-1.5 text-sm">
                 <strong>{drivenKm.toFixed(2)} km</strong> driven this session
               </p>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AUTO_SECONDS, autoReason, autoSpeed } from "@/lib/auto";
+import { AUTO_SECONDS, autoProgress, autoReason, autoSpeed } from "@/lib/auto";
 import type { AutoMode, AutoSample } from "@/lib/protocol";
 import type { AutoRequest } from "@/lib/rtc/RobotConnection";
 import type { ConnectionSnapshot } from "@/lib/rtc/snapshot";
@@ -18,7 +18,9 @@ export function ModeBadge({ auto }: { auto: AutoSample }) {
   return (
     <span className={`border-2 border-ink px-2 py-0.5 font-display font-semibold ${className}`}>
       {text}
-      {auto.mode === "auto" ? <span className="tabular-nums"> · {auto.secondsLeft} s</span> : null}
+      {auto.mode === "auto" ? (
+        <span className="tabular-nums">{auto.points ? ` · ${auto.point}/${auto.points}` : ` · ${auto.secondsLeft} s`}</span>
+      ) : null}
     </span>
   );
 }
@@ -70,7 +72,7 @@ export function AutoPanel({
     ) : auto.canResume ? (
       <div key="resume" className="flex flex-wrap items-center gap-2">
         <button type="button" className={strong} disabled={waiting} onClick={() => onRequest({ action: "resume" })}>
-          {waiting ? "Asking…" : `Continue · ${auto.secondsLeft} s left`}
+          {waiting ? "Asking…" : auto.points ? `Continue to point ${auto.point ?? 1}` : `Continue · ${auto.secondsLeft} s left`}
         </button>
         <button type="button" className={quiet} onClick={onStop}>
           End it
@@ -137,7 +139,7 @@ export function AutoPanel({
         <strong className="font-display tracking-wide">{badge[auto.mode].text}</strong>
         <span role="status">
           {auto.mode === "auto"
-            ? " · Kevin drives himself. Touch the controls to take over."
+            ? ` · ${autoProgress(auto)} Touch the controls to take over.`
             : ask === "failed"
               ? " · Kevin didn't answer. I sent a stop to be safe."
               : reason

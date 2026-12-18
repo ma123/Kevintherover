@@ -31,7 +31,10 @@ const AUTO_TRIES = 12;
 /** "Still here" while Kevin drives himself; he pauses after 2 s without it. */
 const WATCH_MS = 500;
 
-export type AutoRequest = { action: "start"; speed: number; seconds: number } | { action: "pause" | "resume" };
+export type AutoRequest =
+  | { action: "start"; speed: number; seconds: number }
+  | { action: "start"; speed: number; route: [number, number][] }
+  | { action: "pause" | "resume" };
 
 type Listener = (snapshot: ConnectionSnapshot) => void;
 
@@ -236,9 +239,7 @@ export class RobotConnection {
       tries += 1;
       const n = this.nextSequence();
       this.sendCommand(
-        request.action === "start"
-          ? { t: "auto", action: "start", id, n, speed: request.speed, seconds: request.seconds }
-          : { t: "auto", action: request.action, id, n },
+        { t: "auto", ...request, id, n },
       );
     };
     this.autoTimer = setInterval(send, AUTO_REPEAT_MS);

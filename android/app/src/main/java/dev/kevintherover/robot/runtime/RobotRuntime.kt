@@ -11,6 +11,7 @@ import dev.kevintherover.robot.ble.MotorBoard
 import dev.kevintherover.robot.call.RobotCall
 import dev.kevintherover.robot.call.SignalLink
 import dev.kevintherover.robot.drive.BoardPacer
+import dev.kevintherover.robot.drive.GeoPoint
 import dev.kevintherover.robot.drive.Pilot
 import dev.kevintherover.robot.drive.PilotMode
 import dev.kevintherover.robot.drive.PilotSense
@@ -557,7 +558,10 @@ class RobotRuntime(private val app: Application) {
         helloUntil = 0L
         callingUntil = 0L
         worriedUntil = 0L
-        synchronized(driveLock) { pilot.stop() }
+        synchronized(driveLock) {
+            pilot.stop()
+            pilot.forgetNorth()
+        }
         wheelsNow = Wheels(0, 0, "nobody")
         tellAuto()
         withContext(Dispatchers.Main) {
@@ -608,6 +612,7 @@ class RobotRuntime(private val app: Application) {
             bumpAtMs = here?.bumpAt ?: 0L,
             batteryLow = phone != null && phone.battery < AUTO_MIN_BATTERY && !phone.charging,
             hot = phone?.thermal == "severe",
+            place = here?.place(),
         )
     }
 
@@ -632,13 +637,25 @@ class RobotRuntime(private val app: Application) {
                 id = status.id,
                 canResume = status.canResume,
                 secondsLeft = status.secondsLeft,
+                points = status.points,
+                point = status.point,
+                metersLeft = status.metersLeft,
+                phase = status.phase,
+                north = status.north,
             )
             autoSample = sample
         }
         call?.sendAuto(sample)
         // The seconds count down too; that is not worth a line.
-        if (status.mode == before.mode && status.reason == before.reason && status.id == before.id) return
-        Log.i(TAG, "pilot: ${sample.mode}${sample.reason?.let { " ($it)" }.orEmpty()}, ${sample.secondsLeft} s left")
+        val same = status.mode == before.mode && status.reason == before.reason && status.id == before.id &&
+            status.point == before.point && status.phase == before.phase && status.north == before.north
+        if (same) return
+        val left = if (sample.points > 0) {
+            "point ${sample.point} of ${sample.points}, ${sample.metersLeft} m left"
+        } else {
+            "${sample.secondsLeft} s left"
+        }
+        Log.i(TAG, "pilot: ${listOfNotNull(sample.mode, sample.reason, sample.phase).joinToString(" ")}, $left")
         if (status.mode == PilotMode.Auto && before.mode != PilotMode.Auto) scope.launch { beep() }
         refreshFace()
     }
@@ -693,6 +710,10 @@ class RobotRuntime(private val app: Application) {
                 heading = motion?.let { rounded(it.heading, 1) },
                 yaw = sensors?.steering()?.let { rounded(it, 1) },
                 yawWant = synchronized(driveLock) { pilot.target }?.let { rounded(it, 1) },
+                north = synchronized(driveLock) { pilot.northOffset(now) }?.let { rounded(it, 1) },
+                point = autoSample.point.takeIf { it > 0 },
+                left = autoSample.metersLeft.takeIf { autoSample.points > 0 },
+                phase = autoSample.phase,
                 pitch = motion?.let { rounded(it.pitch, 1) },
                 roll = motion?.let { rounded(it.roll, 1) },
                 bump = motion?.bump,
@@ -892,7 +913,14 @@ class RobotRuntime(private val app: Application) {
                 val sense = pilotSense(now)
                 synchronized(driveLock) {
                     when (command.action) {
-                        "start" -> pilot.start(command.id, command.speed, command.seconds, sense)
+                        "start" -> {
+                            val route = command.route?.map { (lat, lon) -> GeoPoint(lat, lon) }
+                            if (route == null) {
+                                pilot.start(command.id, command.speed, command.seconds, sense)
+                            } else {
+                                pilot.startRoute(command.id, command.speed, route, sense)
+                            }
+                        }
                         "pause" -> pilot.pause(command.id)
                         "resume" -> pilot.resume(command.id, sense)
                     }

@@ -36,6 +36,12 @@ data class DriveLine(
     /** The heading Auto steers by and the one it holds. Not from north: see PhoneSensors.steering. */
     val yaw: Double? = null,
     val yawWant: Double? = null,
+    /** Add to yaw for degrees from north, once GPS has shown it. */
+    val north: Double? = null,
+    /** The route point he drives to, from 1, and the metres left. */
+    val point: Int? = null,
+    val left: Int? = null,
+    val phase: String? = null,
     val pitch: Double? = null,
     val roll: Double? = null,
     val bump: Boolean? = null,
