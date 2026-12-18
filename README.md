@@ -62,7 +62,7 @@ It is not a full recorder: no continuous recording, no push notifications yet, n
 
 - Drive with keyboard (WASD, Shift boost, Space stop, Esc stop all), on-screen stick, or a gamepad.
 - Skid steering for four motors through two L9110S drivers on an Arduino Nano, linked to the phone over Bluetooth LE (HM-10).
-- Auto, a first step: drives straight ahead for 5 to 20 seconds and holds its direction by itself. Any touch of the controls takes over. It does not see obstacles.
+- Auto: tap points on the map and Kevin drives through them by GPS and the phone's gyroscope, up to 300 m, or drives straight ahead for 5 to 20 seconds. Any touch of the controls takes over. It does not see obstacles yet.
 - Three layers of failsafe: the browser stops on release or hidden tab, the phone stops after 500 ms without commands, the board after 400 ms.
 - Telemetry about once a second: GPS, heading, tilt, bumps, phone battery and heat, network, motor-pack voltage.
 - Trips are logged on the phone and uploaded afterwards, with route, speed, and voltage charts. A trip can be made public.

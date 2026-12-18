@@ -154,10 +154,11 @@ A connected HM-10 does not advertise, so mission control also lists boards that 
 
 ## Auto
 
-The phone decides who turns the wheels (`Pilot.kt`): stop first, then the safety checks, then the operator, then Kevin himself. Auto so far does one thing: drive straight ahead for a set time, holding the heading with the gyroscope. It sees no obstacles.
+The phone decides who turns the wheels (`Pilot.kt`): stop first, then the safety checks, then the operator, then Kevin himself. Auto does two things: drive straight ahead for a set time, or drive through points on the map. It sees no obstacles.
 
 ```json
 { "t": "auto", "action": "start", "id": "<uuid>", "n": 43, "speed": 40, "seconds": 10 }
+{ "t": "auto", "action": "start", "id": "<uuid>", "n": 43, "speed": 40, "route": [[48.320114, 17.550213], [48.320301, 17.550377]] }
 { "t": "auto", "action": "pause", "id": "<uuid>", "n": 44 }
 { "t": "auto", "action": "resume", "id": "<uuid>", "n": 45 }
 { "t": "stop", "n": 46, "soft": true }
@@ -167,6 +168,7 @@ The phone decides who turns the wheels (`Pilot.kt`): stop first, then the safety
 - `id` is one press. Mission control repeats the request every 250 ms, with the same `id` and a new `n`, until the phone answers with that `id`; after 3 s it gives up and sends a stop. The phone acts on an `id` once.
 - `n` is counted together with drive and stop. A start or resume whose `n` is not above the newest is dropped, so a late start never undoes a stop. A pause always passes.
 - `speed` is 10 to 60 percent, `seconds` at most 30; the phone cuts anything above.
+- `route` is 1 to 20 points as latitude and longitude, each at most 100 m from the one before (the first from Kevin) and 300 m in all. One unreadable point and the whole command is dropped; it never falls back to `seconds`. Speed on a route is at least 25.
 - `soft` on a stop means the operator let go of the controls or the tab lost focus. It ends their own drive only. A stop without it (Space, button A, STOP ALL, another robot on stage) ends Auto and its task. An older phone ignores the word and stops.
 - `watch` goes out twice a second and after every state while `mode` is `auto`. With no message at all for 2 s the phone pauses.
 
@@ -178,6 +180,16 @@ The phone sends its state at every change, and in telemetry as `auto` (left out 
 
 `mode` is `manual`, `auto`, or `paused`. `rev` rises with every change; an older one is ignored. After a start or resume Kevin waits 2 s, beeps, and shows his round-eyed face. Any non-zero drive takes over at once (`manual`, `taken_over`). He never returns to Auto by himself: `resume` goes on straight ahead from where he then stands, for the time that was left.
 
+The state also has `routes` (this app can drive a route; mission control offers the planner only then), `north` (he knows where north is), and on a route `points`, `point` (the one he drives to, from 1), `metersLeft`, and `phase`: `north`, `turn`, `gps` (standing, waiting for GPS), or nothing while he drives.
+
+How a route is driven (`Route.kt`, `Pilot.kt`):
+
+- **North.** The gyroscope knows every turn but not where north is, and the motors bend the compass. While both sides turn forward on a fairly straight line, at least 4 m, the GPS track minus the gyroscope is north. Also while the operator drives. Not known, or older than 5 minutes: the route starts with up to 10 m straight ahead.
+- **Line.** He steers at a spot 5 m ahead on the line between two points. A point counts within 3 m, or when passed within 6 m. More than 15 m beside the line pauses him.
+- **GPS.** Only positions from GPS itself, at most 3 s old and 8 m or better. Worse: he stands, up to 20 s, then pauses.
+- **Turns** above 50° are driven with one side standing. The last 5 m go at 35 at most.
+- `resume` goes to the same point from where he then stands.
+
 | `reason` | Meaning |
 | --- | --- |
 | `taken_over`, `stopped`, `asked`, `done` | the operator drove, stopped, or paused; the time is over |
@@ -188,6 +200,10 @@ The phone sends its state at every change, and in telemetry as `auto` (left out 
 | `sensor` | no heading newer than 0.3 s |
 | `off_course` | 45° off the heading for 1.5 s: spinning or stuck |
 | `battery`, `hot` | phone under 10 % and not charging, or in thermal state `severe` |
+| `arrived` | at the last point |
+| `gps`, `north` | no GPS good enough; north not found within 10 m or 40 s |
+| `corridor`, `far` | 15 m beside the line; the next point is out of range |
+| `stuck` | wheels turn and GPS moves less than 1.5 m in 15 s, or the route takes far too long |
 | `driving` | refused: the operator is driving right now |
 
 ## Logs
@@ -216,10 +232,10 @@ The zip has `about.txt` and the files from the app's private `files/logs`, oldes
 | File | One line is | Written |
 | --- | --- | --- |
 | `events-<utc>.jsonl` | `ts`, `level` (`i`, `w`, `e`), `tag`, `text`, `error` | every log call of the app: link, stops, the 500 ms watchdog, board and sensor events, a status line a minute, why the app ended last time |
-| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `yaw`, `yawWant`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
+| `drive-<utc>.jsonl` | `ts`, `by`, `link`, `l`, `r`, `sent`, `sentAgoMs`, `ble`, `motorMv`, `heading`, `pitch`, `roll`, `yaw`, `yawWant`, `north`, `point`, `left`, `phase`, `bump`, `lat`, `lon`, `acc`, `speed`, `bearing`, `fix`, `rttMs` | 10 a second while the wheels turn and 5 s after, once a second while an operator only watches |
 | `crash-<utc>.txt` | a stack trace | when the app crashes |
 
-`by` is who turns the wheels: `operator`, `auto`, or `nobody`. `yaw` and `yawWant` are the heading Auto steers by and the one it holds; they come from the gyroscope, so their zero is not north. `l`/`r` are what was asked for, `sent` the last line Bluetooth took for the board, `sentAgoMs` how long before. A missing reading is left out. Sign-in tokens, keys, and pairing codes are taken out before a line is written. The same zip, for the last 7 days, comes from Share logs on the phone's screen.
+`by` is who turns the wheels: `operator`, `auto`, or `nobody`. `yaw` and `yawWant` are the heading Auto steers by and the one it holds; they come from the gyroscope, so their zero is not north; `yaw` plus `north` is degrees from north, once GPS has shown it. `l`/`r` are what was asked for, `sent` the last line Bluetooth took for the board, `sentAgoMs` how long before. A missing reading is left out. Sign-in tokens, keys, and pairing codes are taken out before a line is written. The same zip, for the last 7 days, comes from Share logs on the phone's screen.
 
 ## BLE
 

@@ -48,7 +48,7 @@ describe("simulator pilot", () => {
     let speed: number | null = null;
     for (let now = from; now <= to; now += 100) {
       if (watch) pilot.command({ t: "watch" }, now);
-      speed = pilot.tick(now);
+      speed = pilot.tick(now)?.l ?? null;
     }
     return speed;
   }

@@ -25,6 +25,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.wifi.WifiManager
+import dev.kevintherover.robot.drive.Place
 import dev.kevintherover.robot.log.Log
 import dev.kevintherover.robot.protocol.EnvSample
 import dev.kevintherover.robot.protocol.GpsFix
@@ -138,6 +139,16 @@ class PhoneSensors(context: Context) : SensorEventListener, LocationListener {
     fun steering(): Double? {
         val (degrees, at) = yaw ?: return null
         return degrees.takeIf { SystemClock.elapsedRealtime() - at <= YAW_MAX_AGE_MS }
+    }
+
+    /** The last position from GPS itself: a network position is far too rough to drive by. */
+    fun place(): Place? = location?.takeIf { it.provider == LocationManager.GPS_PROVIDER }?.let {
+        Place(
+            lat = it.latitude,
+            lon = it.longitude,
+            acc = if (it.hasAccuracy()) it.accuracy.toDouble() else Double.MAX_VALUE,
+            atMs = it.elapsedRealtimeNanos / 1_000_000,
+        )
     }
 
     /** When the last bump was (elapsedRealtime), 0 for never. */

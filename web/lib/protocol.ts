@@ -112,6 +112,8 @@ export type AutoAction = "start" | "pause" | "resume";
  */
 export type AutoCommand =
   | { t: "auto"; action: "start"; id: string; n: number; speed: number; seconds: number }
+  /** Points on the map as [latitude, longitude], 1 to 20. */
+  | { t: "auto"; action: "start"; id: string; n: number; speed: number; route: [number, number][] }
   | { t: "auto"; action: "pause" | "resume"; id: string; n: number };
 /** Still here. The phone pauses Auto after 2 s without a word. */
 export type WatchCommand = { t: "watch" };
@@ -219,6 +221,16 @@ export type AutoSample = {
   id?: string;
   canResume: boolean;
   secondsLeft: number;
+  /** The app can drive a route. Left out by an app that only drives straight. */
+  routes?: boolean;
+  /** Points in the route, the one he drives to (from 1), and the metres left. */
+  points?: number;
+  point?: number;
+  metersLeft?: number;
+  /** "north", "turn", or "gps" while he is busy with that on a route. */
+  phase?: string;
+  /** He knows where north is: a route starts towards its first point at once. */
+  north?: boolean;
 };
 
 export type AutoMessage = { t: "auto"; auto: AutoSample };
@@ -335,6 +347,19 @@ export function parseSignal(value: unknown): SignalMessage | null {
   return null;
 }
 
+function routeOf(value: unknown): [number, number][] | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 20) return null;
+  const route: [number, number][] = [];
+  for (const item of value) {
+    if (!Array.isArray(item) || item.length !== 2) return null;
+    const lat = num(item[0]);
+    const lon = num(item[1]);
+    if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    route.push([lat, lon]);
+  }
+  return route;
+}
+
 export function parseOperatorCommand(value: unknown): OperatorCommand | null {
   if (!isRecord(value)) return null;
   if (value.t === "stop") return value.soft === true ? { t: "stop", soft: true } : { t: "stop" };
@@ -346,8 +371,14 @@ export function parseOperatorCommand(value: unknown): OperatorCommand | null {
     if (!action || !id || n === null) return null;
     if (action !== "start") return { t: "auto", action, id, n };
     const speed = num(value.speed);
+    if (speed === null || speed < 1) return null;
+    if ("route" in value) {
+      // A route that cannot be read must not turn into driving straight.
+      const route = routeOf(value.route);
+      return route ? { t: "auto", action, id, n, speed: clampDrive(speed), route } : null;
+    }
     const seconds = num(value.seconds);
-    if (speed === null || seconds === null || speed < 1 || seconds < 1) return null;
+    if (seconds === null || seconds < 1) return null;
     return { t: "auto", action, id, n, speed: clampDrive(speed), seconds };
   }
   if (value.t === "drive") {
@@ -524,6 +555,16 @@ function autoOf(value: unknown): AutoSample | undefined {
   const id = text(value.id);
   if (reason) sample.reason = reason;
   if (id) sample.id = id;
+  if (value.routes === true) sample.routes = true;
+  const points = num(value.points) ?? 0;
+  if (points > 0) {
+    sample.points = points;
+    sample.point = num(value.point) ?? 1;
+    sample.metersLeft = Math.max(0, num(value.metersLeft) ?? 0);
+  }
+  const phase = text(value.phase);
+  if (phase) sample.phase = phase;
+  if (value.north === true) sample.north = true;
   return sample;
 }
 

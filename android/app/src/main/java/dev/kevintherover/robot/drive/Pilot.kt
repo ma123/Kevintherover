@@ -13,6 +13,8 @@ enum class PilotReason(val wire: String) {
     TakenOver("taken_over"),
     Stopped("stopped"),
     Done("done"),
+    /** At the last point of the route. */
+    Arrived("arrived"),
     /** The operator pressed Pause. */
     Asked("asked"),
     /** The call dropped, or nothing came from mission control for [Pilot.SILENT_MS]. */
@@ -27,6 +29,16 @@ enum class PilotReason(val wire: String) {
     Hot("hot"),
     /** The operator is driving right now. */
     Driving("driving"),
+    /** No GPS position good enough to follow a route. */
+    Gps("gps"),
+    /** He drove straight ahead and GPS still could not tell which way that is. */
+    North("north"),
+    /** Too far from the route's line. */
+    Corridor("corridor"),
+    /** The wheels turn, GPS stays in place. */
+    Stuck("stuck"),
+    /** The next point is too far from where he stands. */
+    Far("far"),
 }
 
 /** What the phone knows this tick. [yaw] is null with no fresh reading. */
@@ -42,6 +54,8 @@ data class PilotSense(
     val bumpAtMs: Long = 0,
     val batteryLow: Boolean = false,
     val hot: Boolean = false,
+    /** The last position from GPS itself, never from the network. */
+    val place: Place? = null,
 )
 
 data class PilotStatus(
@@ -51,6 +65,15 @@ data class PilotStatus(
     val id: String? = null,
     val canResume: Boolean = false,
     val secondsLeft: Int = 0,
+    /** Points in the route; 0 when there is none. */
+    val points: Int = 0,
+    /** The point he drives to, from 1. */
+    val point: Int = 0,
+    val metersLeft: Int = 0,
+    /** What he does on a route besides driving: "north", "turn", or "gps" (waiting). */
+    val phase: String? = null,
+    /** He knows where north is, so a route starts towards its first point at once. */
+    val north: Boolean = false,
 )
 
 /** by: "operator", "auto", or "nobody". */
@@ -63,11 +86,13 @@ data class Wheels(val left: Int, val right: Int, val by: String) {
  * then Kevin himself. Going into Auto takes a request that passes every check; leaving it
  * takes any touch of the controls, and it never comes back by itself.
  *
- * Auto so far drives straight ahead for a set time. Pure, so it is tested without a phone.
+ * Auto drives straight ahead for a set time, or through points on the map. He sees no
+ * obstacles. Pure, so it is tested without a phone.
  * Not thread-safe: the caller holds one lock for every call.
  */
 class Pilot {
-    private class Task(val speed: Int, var leftMs: Long)
+    /** route null: straight ahead until the time is up. */
+    private class Task(val speed: Int, var leftMs: Long, val route: Route? = null)
 
     private var mode = PilotMode.Manual
     private var reason: PilotReason? = null
@@ -89,6 +114,19 @@ class Pilot {
     private var leaningSince: Long? = null
     private var offSince: Long? = null
 
+    // Routes only.
+    private val north = NorthFinder()
+    private var northKnown = false
+    private var forward = false
+    private var phase: String? = null
+    private var scoutedFrom: Place? = null
+    private var usedFixAt = 0L
+    private var noFixSince: Long? = null
+    private var turningSince: Long? = null
+    /** Where he last was seen to move, for noticing that he is stuck. */
+    private var movedFrom: GeoPoint? = null
+    private var movedAt = 0L
+
     /** True when the operator's drives just ended without a stop: the 500 ms watchdog. */
     val operatorQuiet: Boolean get() = mode == PilotMode.Manual && lastDriveAt != null && (left != 0 || right != 0)
 
@@ -96,13 +134,22 @@ class Pilot {
     var target: Double? = null
         private set
 
+    /** Gyroscope to north, for the drive log. */
+    fun northOffset(nowMs: Long): Double? = north.offset(nowMs)
+
     val status: PilotStatus
         get() = PilotStatus(
             mode = mode,
             reason = reason,
             id = answered,
             canResume = mode != PilotMode.Auto && task != null,
-            secondsLeft = ceil((task?.leftMs ?: 0) / 1000.0).toInt(),
+            // A route's time is only a safety limit; the metres say how far it is.
+            secondsLeft = if (task?.route != null) 0 else ceil((task?.leftMs ?: 0) / 1000.0).toInt(),
+            points = task?.route?.size ?: 0,
+            point = task?.route?.let { it.next + 1 } ?: 0,
+            metersLeft = task?.route?.metersLeft?.let { ceil(it).toInt() } ?: 0,
+            phase = phase,
+            north = northKnown,
         )
 
     /** Any command from mission control: somebody is there. */
@@ -132,6 +179,12 @@ class Pilot {
         if (mode != PilotMode.Manual || had) leave(PilotMode.Manual, PilotReason.Stopped)
     }
 
+    /** The sensors start again and the gyroscope's zero with them. */
+    fun forgetNorth() {
+        north.forget()
+        northKnown = false
+    }
+
     fun linkLost() {
         lastDriveAt = null
         if (mode == PilotMode.Auto) leave(PilotMode.Paused, PilotReason.Link)
@@ -151,17 +204,57 @@ class Pilot {
         go(sense.nowMs)
     }
 
+    fun startRoute(id: String, speed: Int, points: List<GeoPoint>, sense: PilotSense) {
+        if (id == answered) return
+        answered = id
+        if (mode == PilotMode.Auto || points.isEmpty()) return
+        val here = goodPlace(sense)
+        val no = refusal(sense) ?: when {
+            here == null -> PilotReason.Gps
+            !withinLimits(here, points) -> PilotReason.Far
+            else -> null
+        }
+        if (no != null) {
+            reason = no
+            return
+        }
+        val route = Route(points).also { it.begin(here!!) }
+        val limit = (route.metersLeft / SLOWEST * 1000).toLong() + SPARE_MS
+        task = Task(speed.coerceIn(MIN_ROUTE_SPEED, MAX_SPEED), limit, route)
+        go(sense.nowMs)
+    }
+
+    private fun withinLimits(here: GeoPoint, points: List<GeoPoint>): Boolean {
+        val legs = (listOf(here) + points).zipWithNext { a, b -> metersTo(a, b) }
+        // A little more than mission control allows: GPS moved since it looked.
+        return points.size <= Route.MAX_POINTS && legs.all { it <= Route.MAX_LEG_M * 1.1 } &&
+            legs.sum() <= Route.MAX_TOTAL_M * 1.1
+    }
+
+    /** Where he is, if GPS is fresh and sharp enough to drive by. */
+    private fun goodPlace(sense: PilotSense): GeoPoint? = sense.place
+        ?.takeIf { sense.nowMs - it.atMs <= FIX_AGE_MS && it.acc <= GOOD_FIX_M }
+        ?.let { GeoPoint(it.lat, it.lon) }
+
     fun pause(id: String) {
         answered = id
         if (mode == PilotMode.Auto) leave(PilotMode.Paused, PilotReason.Asked)
     }
 
-    /** Goes on straight ahead from where he stands now, for the time that was left. */
+    /** Goes on from where he stands now: straight ahead for the time that was left, or to the next point. */
     fun resume(id: String, sense: PilotSense) {
         if (id == answered) return
         answered = id
+        val task = task
         if (mode == PilotMode.Auto || task == null) return
-        val no = refusal(sense)
+        val here = goodPlace(sense)
+        val no = refusal(sense) ?: task.route?.let { route ->
+            when {
+                here == null -> PilotReason.Gps
+                metersTo(here, route.target) > Route.MAX_LEG_M * 1.1 -> PilotReason.Far
+                else -> null
+            }
+        }
         if (no != null) {
             reason = no
             return
@@ -171,6 +264,13 @@ class Pilot {
 
     /** The wheels right now. Call it every [TICK_MS] or so; it also runs the safety checks. */
     fun tick(sense: PilotSense): Wheels {
+        // Also while the operator drives: then he knows north before a route starts.
+        north.observe(sense.place, sense.yaw, forward)
+        northKnown = north.offset(sense.nowMs) != null
+        return decide(sense).also { forward = it.left > 0 && it.right > 0 }
+    }
+
+    private fun decide(sense: PilotSense): Wheels {
         val now = sense.nowMs
         if (mode != PilotMode.Auto) {
             val drove = lastDriveAt ?: return STILL
@@ -192,6 +292,11 @@ class Pilot {
             startRoll = sense.roll
             steeredAt = now
             movesAt = now
+            task?.route?.let { route ->
+                goodPlace(sense)?.let(route::begin)
+                scoutedFrom = sense.place
+                movedAt = now
+            }
         }
         val task = task ?: return STILL
         val dt = now - steeredAt
@@ -201,12 +306,85 @@ class Pilot {
         steeredAt = now
         if (task.leftMs <= 0) {
             this.task = null
-            leave(PilotMode.Manual, PilotReason.Done)
-            return STILL
+            return end(PilotMode.Manual, if (task.route != null) PilotReason.Stuck else PilotReason.Done)
         }
+        val route = task.route
+        if (route != null) return follow(route, task, holding, yaw, dt, sense)
         val (l, r) = holding.wheels(yaw, task.speed, dt)
         wheels = Wheels(l, r, "auto")
         return wheels
+    }
+
+    /** One steering step on a route: wait for GPS, find north, turn, or drive the line. */
+    private fun follow(route: Route, task: Task, hold: HeadingHold, yaw: Double, dt: Long, sense: PilotSense): Wheels {
+        val now = sense.nowMs
+        val here = goodPlace(sense)
+        val place = sense.place
+        if (here == null || place == null) {
+            val since = noFixSince ?: now.also { noFixSince = it }
+            if (now - since >= WAIT_FIX_MS) return end(PilotMode.Paused, PilotReason.Gps)
+            phase = "gps"
+            movedFrom = null
+            turningSince = null
+            wheels = Wheels(0, 0, "auto")
+            return wheels
+        }
+        noFixSince = null
+        val offset = north.offset(now)
+        if (offset == null) {
+            // Straight ahead, slowly, until GPS has seen enough metres to tell the direction.
+            phase = "north"
+            val from = scoutedFrom ?: place.also { scoutedFrom = it }
+            if (metersTo(GeoPoint(from.lat, from.lon), here) > SCOUT_M || now - movesAt > SCOUT_MS) {
+                return end(PilotMode.Paused, PilotReason.North)
+            }
+            val (l, r) = hold.wheels(yaw, minOf(task.speed, SCOUT_SPEED), dt)
+            wheels = Wheels(l, r, "auto")
+            return wheels
+        }
+        if (place.atMs != usedFixAt) {
+            usedFixAt = place.atMs
+            when (val step = route.update(here)) {
+                Route.Step.Arrived -> {
+                    this.task = null
+                    return end(PilotMode.Manual, PilotReason.Arrived)
+                }
+                Route.Step.Outside -> return end(PilotMode.Paused, PilotReason.Corridor)
+                is Route.Step.Go -> {
+                    hold.target = (step.bearing - offset + 720) % 360
+                    target = hold.target
+                }
+            }
+        }
+        val error = turnTo(yaw, hold.target)
+        val turning = abs(error) > if (turningSince != null) TURN_ENDS else TURN_STARTS
+        if (turning) {
+            val since = turningSince ?: now.also { turningSince = it }
+            if (now - since > TURN_MS) return end(PilotMode.Paused, PilotReason.OffCourse)
+            phase = "turn"
+            movedFrom = null
+            // One side stands: turning on the spot would dig all four wheels in.
+            wheels = if (error > 0) Wheels(TURN_SPEED, 0, "auto") else Wheels(0, TURN_SPEED, "auto")
+            return wheels
+        }
+        turningSince = null
+        phase = null
+        val moved = movedFrom
+        if (moved == null || metersTo(moved, here) >= MOVED_M) {
+            movedFrom = here
+            movedAt = now
+        } else if (now - movedAt > STUCK_MS) {
+            return end(PilotMode.Paused, PilotReason.Stuck)
+        }
+        val speed = if (route.metersLeft < SLOW_M) minOf(task.speed, SCOUT_SPEED) else task.speed
+        val (l, r) = hold.wheels(yaw, speed, dt)
+        wheels = Wheels(l, r, "auto")
+        return wheels
+    }
+
+    private fun end(to: PilotMode, why: PilotReason): Wheels {
+        leave(to, why)
+        return STILL
     }
 
     /** Why Auto may not start, or null. */
@@ -241,7 +419,8 @@ class Pilot {
         val leaning = if (lean > LEAN_DEGREES) leaningSince ?: now else null
         leaningSince = leaning
         if (leaning != null && now - leaning >= LEAN_MS) return PilotReason.Tilt
-        val off = if (abs(turnTo(yaw, aim)) > OFF_DEGREES) offSince ?: now else null
+        // A turn on a route has its own limit, see follow().
+        val off = if (turningSince == null && abs(turnTo(yaw, aim)) > OFF_DEGREES) offSince ?: now else null
         offSince = off
         if (off != null && now - off >= OFF_MS) return PilotReason.OffCourse
         return null
@@ -267,6 +446,12 @@ class Pilot {
         wheels = STILL
         leaningSince = null
         offSince = null
+        phase = null
+        scoutedFrom = null
+        usedFixAt = 0L
+        noFixSince = null
+        turningSince = null
+        movedFrom = null
     }
 
     companion object {
@@ -283,6 +468,26 @@ class Pilot {
         const val LEAN_MS = 300L
         const val OFF_DEGREES = 45.0
         const val OFF_MS = 1_500L
+        const val MIN_ROUTE_SPEED = 25
+        /** GPS that claims to be worse than this cannot steer him. */
+        const val GOOD_FIX_M = 8.0
+        const val FIX_AGE_MS = 3_000L
+        /** Standing and waiting for GPS to come back. */
+        const val WAIT_FIX_MS = 20_000L
+        const val SCOUT_SPEED = 35
+        /** Straight ahead this far at most to find north. */
+        const val SCOUT_M = 10.0
+        const val SCOUT_MS = 40_000L
+        const val TURN_STARTS = 50.0
+        const val TURN_ENDS = 25.0
+        const val TURN_SPEED = 35
+        const val TURN_MS = 10_000L
+        const val MOVED_M = 1.5
+        const val STUCK_MS = 15_000L
+        const val SLOW_M = 5.0
+        /** Metres a second, for the time a route may take at most. */
+        const val SLOWEST = 0.2
+        const val SPARE_MS = 90_000L
         private val STILL = Wheels(0, 0, "nobody")
     }
 }

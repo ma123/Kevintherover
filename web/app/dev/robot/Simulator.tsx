@@ -83,6 +83,7 @@ export function Simulator() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const boardRef = useRef({ manual: false, searchUntil: 0 });
   const pilotRef = useRef(new SimPilot());
+  const poseRef = useRef<SimPose>({ ...SIM_START });
   const switchRef = useRef<(facing: CameraFacing) => Promise<void>>(async () => undefined);
 
   useEffect(() => {
@@ -171,7 +172,7 @@ export function Simulator() {
       onCommand: (command: OperatorCommand) => {
         if (stopped) return;
         const before = pilotRef.current.status.rev;
-        pilotRef.current.command(command, Date.now());
+        pilotRef.current.command(command, Date.now(), poseRef.current);
         const auto = pilotRef.current.status;
         if (auto.rev !== before || command.t === "auto") endpoint.send({ t: "auto", auto });
         // Letting go of the controls does not stop a robot that drives itself.
@@ -233,14 +234,19 @@ export function Simulator() {
     endpointRef.current = endpoint;
     endpoint.start();
 
+    let lastStep = Date.now();
     const watchdog = window.setInterval(() => {
+      // Here and not once a second with the telemetry: steering needs a fresh position.
+      const now = Date.now();
+      poseRef.current = stepPose(poseRef.current, motorsRef.current.l, motorsRef.current.r, (now - lastStep) / 1000);
+      lastStep = now;
       const pilot = pilotRef.current;
       const before = pilot.status;
-      const speed = pilot.tick(Date.now());
+      const auto = pilot.tick(now, poseRef.current);
       if (pilot.status.rev !== before.rev) endpoint.send({ t: "auto", auto: pilot.status });
-      if (speed !== null) {
-        motorsRef.current = { l: speed, r: speed };
-        setMotors({ l: speed, r: speed, watchdog: false });
+      if (auto) {
+        motorsRef.current = auto;
+        setMotors({ ...auto, watchdog: false });
         return;
       }
       if (before.mode === "auto") {
@@ -287,14 +293,10 @@ export function Simulator() {
     }
 
     const startedAt = Date.now();
-    let pose: SimPose = { ...SIM_START };
-    let lastStep = Date.now();
     const telemetry = window.setInterval(() => {
       const now = Date.now();
-      const dt = (now - lastStep) / 1000;
-      lastStep = now;
       const current = motorsRef.current;
-      pose = stepPose(pose, current.l, current.r, dt);
+      const pose = poseRef.current;
       void (async () => {
         const stats = await endpoint.readVideoStats();
         const nav = navigator as Navigator & {

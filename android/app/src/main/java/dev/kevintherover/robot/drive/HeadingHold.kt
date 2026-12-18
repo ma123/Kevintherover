@@ -17,7 +17,7 @@ fun turnTo(from: Double, to: Double): Double {
  * answer about 0.2 s late (Bluetooth, the board's ramp), and a stronger pull would swing.
  * The slow part learns a steady pull to one side, such as a weak motor or a slope.
  */
-class HeadingHold(private val target: Double) {
+class HeadingHold(var target: Double) {
     private var last: Double? = null
     private var rate = 0.0
     private var learned = 0.0

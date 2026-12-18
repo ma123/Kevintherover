@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -83,7 +84,7 @@ data class DriveCommand(val l: Int, val r: Int, val n: Long? = null) : OperatorC
 data class StopCommand(val n: Long? = null, val soft: Boolean = false) : OperatorCommand
 
 /**
- * Auto: "start" (with speed and seconds), "pause", "resume". id: one per press, repeated
+ * Auto: "start" (with speed, and seconds or a route), "pause", "resume". id: one per press, repeated
  * until the phone answers with it. n: numbered together with drive and stop, so a start
  * that arrives after a newer stop is dropped.
  */
@@ -93,6 +94,8 @@ data class AutoCommand(
     val n: Long,
     val speed: Int = 0,
     val seconds: Int = 0,
+    /** Points on the map as latitude and longitude; null: straight ahead for [seconds]. */
+    val route: List<Pair<Double, Double>>? = null,
 ) : OperatorCommand
 
 /** Mission control is still there. Auto pauses without it. */
@@ -211,6 +214,16 @@ data class AutoSample(
     val id: String? = null,
     val canResume: Boolean = false,
     val secondsLeft: Int = 0,
+    /** This app can drive a route; an older one leaves it out. */
+    val routes: Boolean = true,
+    /** Points in the route, 0 for none, and the one he drives to, from 1. */
+    val points: Int = 0,
+    val point: Int = 0,
+    val metersLeft: Int = 0,
+    /** "north", "turn", or "gps" while he is busy with that on a route. */
+    val phase: String? = null,
+    /** He knows which way is north: a route starts towards its first point at once. */
+    val north: Boolean = false,
 )
 
 @Serializable
@@ -319,6 +332,21 @@ fun parseMode(value: JsonElement?): String? {
     return record.text("mode")?.takeIf { it == MODE_ROBOT || it == MODE_CAMERA }
 }
 
+/** [[lat, lon], ...], 1 to 20 of them. One bad point spoils the whole route. */
+private fun routeOf(value: JsonElement?): List<Pair<Double, Double>>? {
+    val points = value as? JsonArray ?: return null
+    if (points.size !in 1..20) return null
+    return points.map { item ->
+        val pair = item as? JsonArray ?: return null
+        if (pair.size != 2) return null
+        val (lat, lon) = pair.map { number ->
+            (number as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        }
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        lat to lon
+    }
+}
+
 fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
     val record = value as? JsonObject ?: return null
     return when (record.text("t")) {
@@ -330,8 +358,14 @@ fun parseOperatorCommand(value: JsonElement?): OperatorCommand? {
                 "pause", "resume" -> AutoCommand(action, id, n)
                 "start" -> {
                     val speed = record.num("speed") ?: return null
+                    if (speed < 1) return null
+                    // A route that cannot be read must not turn into something else.
+                    if ("route" in record) {
+                        val route = routeOf(record["route"]) ?: return null
+                        return AutoCommand(action, id, n, clampDrive(speed), route = route)
+                    }
                     val seconds = record.num("seconds") ?: return null
-                    if (speed < 1 || seconds < 1) return null
+                    if (seconds < 1) return null
                     AutoCommand(action, id, n, clampDrive(speed), seconds.coerceAtMost(3_600.0).toInt())
                 }
                 else -> null

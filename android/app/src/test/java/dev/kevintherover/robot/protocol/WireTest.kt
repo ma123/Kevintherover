@@ -163,4 +163,20 @@ class WireTest {
         assertNull(parse("""{"t":"auto","action":"start","id":"a","n":7,"speed":-5,"seconds":10}"""))
         assertNull(parse("""{"t":"auto","action":"dance","id":"a","n":7}"""))
     }
+
+    @Test
+    fun readsARouteOrRefusesAllOfIt() {
+        fun parse(route: String) = parseOperatorCommand(
+            Json.parseToJsonElement("""{"t":"auto","action":"start","id":"a","n":7,"speed":40,"seconds":5,"route":$route}"""),
+        )
+        assertEquals(
+            AutoCommand("start", "a", 7, speed = 40, route = listOf(48.32 to 17.55, 48.33 to -17.0)),
+            parse("[[48.32,17.55],[48.33,-17]]"),
+        )
+        // Never falls back to driving straight for 5 seconds.
+        for (bad in listOf("[]", "null", "5", "[[48.3]]", "[[91,17]]", "[[48,17],[48,181]]", "[[\"48\",17]]", "[[48,17,1]]",
+            List(21) { "[48,17]" }.toString())) {
+            assertNull(bad, parse(bad))
+        }
+    }
 }
