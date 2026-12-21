@@ -83,6 +83,11 @@ export class FleetManager {
     if (this.selected) this.connections.get(this.selected)?.setEyes(change);
   }
 
+  /** The page is hidden: every robot driving himself pauses until somebody looks again. */
+  pauseUnwatched(): void {
+    for (const connection of this.connections.values()) connection.pauseUnwatched();
+  }
+
   stopSelected(): void {
     if (!this.selected) return;
     this.connections.get(this.selected)?.stop();

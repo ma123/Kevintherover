@@ -212,24 +212,27 @@ class Pilot {
         if (mode == PilotMode.Auto) leave(PilotMode.Paused, PilotReason.Link)
     }
 
-    fun start(id: String, speed: Int, seconds: Int, sense: PilotSense) {
-        if (id == answered) return
+    /** Returns why it was refused, once per request; null when it starts or was already answered. */
+    fun start(id: String, speed: Int, seconds: Int, sense: PilotSense): PilotReason? {
+        if (id == answered) return null
         answered = id
         // A second start while driving (two taps) must not restart the clock.
-        if (mode == PilotMode.Auto) return
+        if (mode == PilotMode.Auto) return null
         val no = refusal(sense)
         if (no != null) {
             reason = no
-            return
+            return no
         }
         task = Task(speed.coerceIn(MIN_SPEED, MAX_SPEED), seconds.coerceIn(1, MAX_SECONDS) * 1000L)
         go(sense.nowMs)
+        return null
     }
 
-    fun startRoute(id: String, speed: Int, points: List<GeoPoint>, sense: PilotSense) {
-        if (id == answered) return
+    /** Like [start]: why it was refused, or null. */
+    fun startRoute(id: String, speed: Int, points: List<GeoPoint>, sense: PilotSense): PilotReason? {
+        if (id == answered) return null
         answered = id
-        if (mode == PilotMode.Auto || points.isEmpty()) return
+        if (mode == PilotMode.Auto || points.isEmpty()) return null
         val here = goodPlace(sense)
         val no = refusal(sense) ?: when {
             here == null -> PilotReason.Gps
@@ -238,12 +241,13 @@ class Pilot {
         }
         if (no != null) {
             reason = no
-            return
+            return no
         }
         val route = Route(points).also { it.begin(here!!) }
         val limit = (route.metersLeft / SLOWEST * 1000).toLong() + SPARE_MS
         task = Task(speed.coerceIn(MIN_ROUTE_SPEED, MAX_SPEED), limit, route)
         go(sense.nowMs)
+        return null
     }
 
     private fun withinLimits(here: GeoPoint, points: List<GeoPoint>): Boolean {
@@ -264,11 +268,11 @@ class Pilot {
     }
 
     /** Goes on from where he stands now: straight ahead for the time that was left, or to the next point. */
-    fun resume(id: String, sense: PilotSense) {
-        if (id == answered) return
+    fun resume(id: String, sense: PilotSense): PilotReason? {
+        if (id == answered) return null
         answered = id
         val task = task
-        if (mode == PilotMode.Auto || task == null) return
+        if (mode == PilotMode.Auto || task == null) return null
         val here = goodPlace(sense)
         val no = refusal(sense) ?: task.route?.let { route ->
             when {
@@ -279,9 +283,10 @@ class Pilot {
         }
         if (no != null) {
             reason = no
-            return
+            return no
         }
         go(sense.nowMs)
+        return null
     }
 
     /** The wheels right now. Call it every [TICK_MS] or so; it also runs the safety checks. */

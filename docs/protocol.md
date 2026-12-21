@@ -170,7 +170,7 @@ The phone decides who turns the wheels (`Pilot.kt`): stop first, then the safety
 - `speed` is 10 to 60 percent, `seconds` at most 30; the phone cuts anything above.
 - `route` is 1 to 20 points as latitude and longitude, each at most 100 m from the one before (the first from Kevin) and 300 m in all. One unreadable point and the whole command is dropped; it never falls back to `seconds`. Speed on a route is at least 25.
 - `soft` on a stop means the operator let go of the controls or the tab lost focus. It ends their own drive only. A stop without it (Space, button A, STOP ALL, another robot on stage) ends Auto and its task. An older phone ignores the word and stops.
-- `watch` goes out twice a second and after every state while `mode` is `auto`. With no message at all for 2 s the phone pauses.
+- `watch` goes out twice a second and after every state while `mode` is `auto`, but only while the page is visible. With no message at all for 2 s the phone pauses. When the page is hidden (another tab, a minimised window, a locked phone) mission control also sends a `pause` at once, so Kevin never drives himself while nobody can see where he goes.
 
 The phone sends its state at every change, and in telemetry as `auto` (left out in camera mode; an older app never sends it, and mission control then shows no Auto):
 
@@ -319,15 +319,15 @@ Samples, once a second, taken from the telemetry the phone already sends (no ext
 
 ```json
 { "ts": 1765101600000, "lat": 48.1, "lon": 17.1, "gps_accuracy_m": 4.5, "gps_speed_mps": 1.1, "heading": 92,
-  "cmd_l": 60, "cmd_r": 60, "motor_mv": 7400, "phone_battery_pct": 81, "phone_temp_c": 31.5,
+  "cmd_l": 60, "cmd_r": 60, "drove": true, "motor_mv": 7400, "phone_battery_pct": 81, "phone_temp_c": 31.5,
   "rtt_ms": 90, "loss_pct": 0.4, "ble_state": "connected", "link": true }
 ```
 
-`ts` is epoch milliseconds. A missing reading is left out: no fresh GPS fix (older than 10 s), no board, no call. `cmd_l`/`cmd_r` are the wheels the operator asked for in that second, 0 when nobody drives. `link` is whether the call was live.
+`ts` is epoch milliseconds. A missing reading is left out: no fresh GPS fix (older than 10 s), no board, no call. `cmd_l`/`cmd_r` are the wheels turning at that moment, by the operator or Auto, 0 when nobody drives. `drove` is whether the wheels turned at any time since the sample before, so a push shorter than a second counts; trips from an older app have no `drove`. `link` is whether the call was live.
 
 Summary, worked out on the phone:
 
-- Distance: the sum of GPS segments. A point is skipped when it has no fix or is less accurate than 25 m, when the step from the last counted point is faster than 10 m/s (a jump), or shorter than 3 m (standing-still wander).
+- Distance: the sum of GPS segments. A point is skipped when it has no fix or is less accurate than 25 m, when the step from the last counted point is faster than 10 m/s (a jump), or shorter than 3 m (standing-still wander). A step counts only if the wheels turned since the last counted point (`drove`); while he stands the last point follows the GPS, so a poor fix wandering more than 3 m adds nothing. Samples without `drove` count as if the wheels turned.
 - Moving time: segments of at least 0.3 m/s. Average speed: distance in those segments over moving time. Max speed: the fastest counted segment.
 - `min_motor_mv`: the lowest `B` reading. `link_drops`: changes from live to not live, without the final hangup of a trip that ended with a bye.
 

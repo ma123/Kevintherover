@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { commandFromInput, stickFromPad, type DriveCommandValue, type Stick } from "@/lib/drive";
 import { DRIVE_HZ } from "@/lib/protocol";
+import { keyTargetOf } from "@/lib/key-target";
 
 type DriveHandlers = {
   onDrive: (value: DriveCommandValue) => void;
@@ -17,16 +18,10 @@ type DriveHandlers = {
   target: string | null;
 };
 
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}
-
 /** A focused control that Space activates. Its default action is kept. */
 function isActivatable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.closest("button, a[href], summary, [role='button'], [role='tab'], [role='switch']") !== null;
+  return target.closest("button, a[href], summary, input, [role='button'], [role='tab'], [role='switch']") !== null;
 }
 
 const KEY_FIELD = {
@@ -82,12 +77,15 @@ export function useDriveInput(handlers: DriveHandlers): void {
         latest.current.onStopAll();
         return;
       }
-      if (isTyping(event.target)) return;
+      const focus = keyTargetOf(event.target);
+      if (focus === "text") return;
       // Cmd/Ctrl/Alt + a key is a shortcut (Cmd+S, Ctrl+D), not driving. On macOS the
       // key's keyup never arrives while Cmd is held, so it would stay "pressed" and the
       // robot would keep driving after the shortcut.
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      // The arrows move a focused slider. W/A/S/D still drive, and Space still stops.
+      if (focus === "slider" && key.startsWith("arrow")) return;
       const spaceOnControl = key === " " && isActivatable(event.target);
       if (!spaceOnControl && (key === " " || key.startsWith("arrow") || key in { w: 1, a: 1, s: 1, d: 1 })) {
         event.preventDefault();

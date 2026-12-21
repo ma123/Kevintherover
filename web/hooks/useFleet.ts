@@ -70,8 +70,14 @@ export function useFleet(robotIds: string[]) {
       if (!event.persisted) manager.close(true);
     };
     window.addEventListener("pagehide", onPageHide);
+    // Nobody sees where he goes: a Kevin driving himself waits until the operator is back.
+    const onVisibility = () => {
+      if (document.hidden) manager.pauseUnwatched();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibility);
       unsubscribe();
       manager.close();
       managerRef.current = null;

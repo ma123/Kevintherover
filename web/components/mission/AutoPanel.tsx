@@ -81,7 +81,7 @@ export function AutoPanel({
     ) : confirming || waiting ? (
       <div key="confirm" className="flex flex-wrap items-center gap-2">
         <span className="text-sm">
-          {name} drives straight ahead for {seconds} s at {speed}%. He can&apos;t see obstacles. Is the way clear?
+          {name} drives straight ahead for {seconds} s at {speed}%. He can&apos;t see obstacles and pauses if you leave this page. Is the way clear?
         </span>
         <button
           type="button"

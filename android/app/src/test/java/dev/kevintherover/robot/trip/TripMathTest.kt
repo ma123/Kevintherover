@@ -11,7 +11,14 @@ class TripMathTest {
      */
     private val metre = 1.0 / 111_000.0
 
-    private fun at(second: Int, northM: Double, accuracy: Double? = 5.0, link: Boolean = true, motorMv: Int? = null) =
+    private fun at(
+        second: Int,
+        northM: Double,
+        accuracy: Double? = 5.0,
+        link: Boolean = true,
+        motorMv: Int? = null,
+        drove: Boolean? = null,
+    ) =
         TripSample(
             ts = 1_000_000L + second * 1_000L,
             lat = 48.0 + northM * metre,
@@ -19,6 +26,7 @@ class TripMathTest {
             gpsAccuracyM = accuracy,
             link = link,
             motorMv = motorMv,
+            drove = drove,
         )
 
     @Test
@@ -53,6 +61,41 @@ class TripMathTest {
         // GPS wandering 1-2 m around one spot for ten minutes.
         val samples = (0..600).map { at(it, if (it % 2 == 0) 0.0 else 1.5) }
         assertEquals(0.0, tripDistanceM(samples), 0.01)
+    }
+
+    @Test
+    fun parkedDriftOfSeveralMetresDoesNotCount() {
+        // The trip of 19 December: GPS about 14 m off, wandering 5 m back and forth while he stood.
+        val samples = (0..300).map { at(it, if ((it / 20) % 2 == 0) 0.0 else 6.0, accuracy = 14.0, drove = false) }
+        assertEquals(0.0, tripDistanceM(samples), 0.01)
+    }
+
+    @Test
+    fun theSameDriftCountsInAnOlderTrip() {
+        // Without the field the old rule holds, so trips already on the phone keep their distance.
+        val samples = (0..300).map { at(it, if ((it / 20) % 2 == 0) 0.0 else 6.0, accuracy = 14.0) }
+        assertEquals(15 * 6.0, tripDistanceM(samples), 1.0)
+    }
+
+    @Test
+    fun aDriveCountsAndTheDriftBeforeItDoesNot() {
+        // 60 s parked with 5 m of drift, then 15 m north with the wheels turning.
+        val parked = (0..60).map { at(it, if (it % 10 < 5) 5.0 else 0.0, drove = false) }
+        val driving = (61..75).map { at(it, 5.0 + (it - 60).toDouble(), drove = true) }
+        assertEquals(15.0, tripDistanceM(parked + driving), 0.1)
+    }
+
+    @Test
+    fun aShortPushCountsOnceGpsCatchesUp() {
+        // The wheels turn for one second; GPS shows the 4 m only two seconds later.
+        val samples = listOf(
+            at(0, 0.0, drove = false),
+            at(1, 0.0, drove = true),
+            at(2, 1.0, drove = false),
+            at(3, 4.0, drove = false),
+            at(4, 4.0, drove = false),
+        )
+        assertEquals(4.0, tripDistanceM(samples), 0.1)
     }
 
     @Test

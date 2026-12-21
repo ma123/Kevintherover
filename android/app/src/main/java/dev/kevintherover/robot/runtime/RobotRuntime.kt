@@ -15,6 +15,7 @@ import dev.kevintherover.robot.drive.BoardPacer
 import dev.kevintherover.robot.drive.GeoPoint
 import dev.kevintherover.robot.drive.Pilot
 import dev.kevintherover.robot.drive.PilotMode
+import dev.kevintherover.robot.drive.PilotReason
 import dev.kevintherover.robot.drive.PilotSense
 import dev.kevintherover.robot.drive.PilotStatus
 import dev.kevintherover.robot.drive.STOP_LINE
@@ -171,6 +172,9 @@ class RobotRuntime(private val app: Application) {
     /** Decides who turns the wheels. Every touch under [driveLock]. */
     private val pilot = Pilot()
     private val driveLock = Any()
+
+    /** The wheels turned since the last trip sample: a drive shorter than a second counts too. */
+    @Volatile private var droveSinceSample = false
     /** What the last safety tick sent to the wheels. */
     @Volatile private var wheelsNow = Wheels(0, 0, "nobody")
     /** The pilot's state as mission control last heard it. Changed under [driveLock]. */
@@ -608,6 +612,7 @@ class RobotRuntime(private val app: Application) {
             val sense = pilotSense(now)
             val (wheels, quiet) = synchronized(driveLock) { pilot.tick(sense) to pilot.operatorQuiet }
             wheelsNow = wheels
+            if (wheels.moving) droveSinceSample = true
             val line = if (wheels.moving) driveLine(wheels.left, wheels.right) else STOP_LINE
             pacer.next(line, now)?.let { board?.send(it) }
             tellAuto()
@@ -755,6 +760,8 @@ class RobotRuntime(private val app: Application) {
         val state = motors?.snapshot
         val view = eyes?.view
         val sent = motors?.lastWrite
+        // The board writes on its own thread, after [now] was read: take the time again.
+        val at = SystemClock.elapsedRealtime()
         KevinLog.drive(
             DriveLine(
                 ts = System.currentTimeMillis(),
@@ -763,7 +770,7 @@ class RobotRuntime(private val app: Application) {
                 l = wheels.left,
                 r = wheels.right,
                 sent = sent?.first,
-                sentAgoMs = sent?.let { now - it.second },
+                sentAgoMs = sent?.let { (at - it.second).coerceAtLeast(0) },
                 ble = state?.ble,
                 motorMv = state?.motorMv?.takeIf { it > 0 },
                 heading = motion?.let { rounded(it.heading, 1) },
@@ -779,7 +786,7 @@ class RobotRuntime(private val app: Application) {
                 freeL = view?.let { rounded(it.left, 1) },
                 free = view?.let { rounded(it.center, 1) },
                 freeR = view?.let { rounded(it.right, 1) },
-                freeAgeMs = view?.let { now - it.atMs },
+                freeAgeMs = view?.let { (at - it.atMs).coerceAtLeast(0) },
                 lat = gps?.let { rounded(it.lat, 7) },
                 lon = gps?.let { rounded(it.lon, 7) },
                 acc = gps?.let { rounded(it.acc, 1) },
@@ -789,6 +796,18 @@ class RobotRuntime(private val app: Application) {
                 rttMs = call?.media()?.rttMs?.takeIf { linkLive && it > 0 },
             ),
         )
+    }
+
+    /** Auto said no. What was asked and what the phone saw, so the log explains it afterwards. */
+    private fun logRefusal(command: AutoCommand, route: List<GeoPoint>?, why: PilotReason, sense: PilotSense) {
+        val asked = when {
+            command.action != "start" -> command.action
+            route == null -> "start straight ${command.speed}% ${command.seconds} s"
+            else -> "start route ${route.size} points ${command.speed}%"
+        }
+        val gps = sense.place?.let { "gps ${rounded(it.acc, 1)} m" } ?: "gps none"
+        val tilt = "pitch ${rounded(sense.pitch, 1)} roll ${rounded(sense.roll, 1)}"
+        Log.w(TAG, "auto refused: ${why.wire}; asked $asked; $tilt, board ${if (sense.boardReady) "ready" else "not ready"}, $gps")
     }
 
     /** Once a minute while awake: the slow things that explain a bad drive afterwards. */
@@ -917,6 +936,8 @@ class RobotRuntime(private val app: Application) {
         val board = message.board
         val media = message.media
         val drive = currentDrive()
+        val drove = droveSinceSample || drive != null
+        droveSinceSample = false
         return TripSample(
             ts = message.ts,
             lat = gps?.lat,
@@ -926,6 +947,7 @@ class RobotRuntime(private val app: Application) {
             heading = message.motion?.heading,
             cmdL = drive?.first ?: 0,
             cmdR = drive?.second ?: 0,
+            drove = drove,
             motorMv = board?.takeIf { it.ble == "connected" && it.motorMv > 0 }?.motorMv,
             phoneBatteryPct = message.phone?.battery,
             phoneTempC = message.phone?.batteryTempC,
@@ -977,20 +999,23 @@ class RobotRuntime(private val app: Application) {
             is AutoCommand -> {
                 if (cameraMode) return
                 val sense = pilotSense(now)
-                synchronized(driveLock) {
+                val route = command.route?.map { (lat, lon) -> GeoPoint(lat, lon) }
+                val refused = synchronized(driveLock) {
                     when (command.action) {
-                        "start" -> {
-                            val route = command.route?.map { (lat, lon) -> GeoPoint(lat, lon) }
-                            if (route == null) {
-                                pilot.start(command.id, command.speed, command.seconds, sense)
-                            } else {
-                                pilot.startRoute(command.id, command.speed, route, sense)
-                            }
+                        "start" -> if (route == null) {
+                            pilot.start(command.id, command.speed, command.seconds, sense)
+                        } else {
+                            pilot.startRoute(command.id, command.speed, route, sense)
                         }
-                        "pause" -> pilot.pause(command.id)
+                        "pause" -> {
+                            pilot.pause(command.id)
+                            null
+                        }
                         "resume" -> pilot.resume(command.id, sense)
+                        else -> null
                     }
                 }
+                if (refused != null) logRefusal(command, route, refused, sense)
                 if (autoSample.id == command.id) call?.sendAuto(autoSample) else tellAuto()
             }
             is MicCommand -> listening = command.on
