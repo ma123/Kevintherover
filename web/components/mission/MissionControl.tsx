@@ -22,6 +22,7 @@ import { RELEASE_GAP_MS, type BoardPlan, type RobotBoards } from "@/lib/boards";
 import { useFleet } from "@/hooks/useFleet";
 import type { DriveCommandValue, Stick } from "@/lib/drive";
 import { formatWhen } from "@/lib/format";
+import { keyTargetOf } from "@/lib/key-target";
 import { metersBetween } from "@/lib/sim-motion";
 import { MISSION_M, missionPercent } from "@/lib/trips";
 import { zoomLabel, zoomTransform } from "@/lib/zoom";
@@ -367,7 +368,7 @@ export function MissionControl({
   const lightRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     function typing(target: EventTarget | null) {
-      return target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+      return keyTargetOf(target) === "text";
     }
     function down(event: KeyboardEvent) {
       if (!event.repeat && event.key.toLowerCase() === "l" && !typing(event.target)) {

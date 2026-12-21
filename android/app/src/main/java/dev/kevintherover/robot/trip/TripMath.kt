@@ -59,11 +59,18 @@ data class Segment(val meters: Double, val seconds: Double) {
  * position, is at most 25 m accurate, and is at least 3 m from the last counted point.
  * A step faster than 10 m/s is a jump: it is skipped and the anchor stays put, so one
  * bad fix cannot add two long legs.
+ *
+ * Only steps in which the wheels turned count. While he stands, GPS wanders several
+ * metres, more than the 3 m step on a poor fix: a parked Kevin once "drove" 17.6 m. The
+ * anchor then follows the wandering point, so the drift is never added to the next drive.
  */
 fun tripSegments(samples: List<TripSample>): List<Segment> {
     val segments = ArrayList<Segment>()
     var anchor: TripSample? = null
+    // Since the anchor, also over samples without a usable fix.
+    var drove = false
     for (sample in samples) {
+        if (sample.drove != false) drove = true
         val lat = sample.lat ?: continue
         val lon = sample.lon ?: continue
         val accuracy = sample.gpsAccuracyM
@@ -71,15 +78,21 @@ fun tripSegments(samples: List<TripSample>): List<Segment> {
         val from = anchor
         if (from == null) {
             anchor = sample
+            drove = false
             continue
         }
         val meters = metersBetween(from.lat!!, from.lon!!, lat, lon)
         val seconds = (sample.ts - from.ts) / 1000.0
         if (seconds <= 0) continue
         if (meters / seconds > MAX_JUMP_MPS) continue
+        if (!drove) {
+            anchor = sample
+            continue
+        }
         if (meters < MIN_STEP_M) continue
         segments += Segment(meters, seconds)
         anchor = sample
+        drove = false
     }
     return segments
 }

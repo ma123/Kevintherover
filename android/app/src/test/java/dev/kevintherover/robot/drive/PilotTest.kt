@@ -149,6 +149,18 @@ class PilotTest {
     }
 
     @Test
+    fun aRefusalIsReportedOncePerRequest() {
+        // Fallen over, as on 19 December: the phone lay flat in its holder.
+        val flat = sense.copy(fallen = true)
+        assertEquals(PilotReason.Tilt, pilot.start("a", 40, 5, flat))
+        // Mission control repeats the same request every 250 ms: one log line, not twelve.
+        assertEquals(null, pilot.start("a", 40, 5, flat))
+        assertEquals(PilotReason.Gps, pilot.startRoute("b", 40, listOf(GeoPoint(48.0, 17.0)), sense))
+        assertEquals(null, pilot.start("c", 40, 5, sense))
+        assertEquals(PilotMode.Auto, pilot.status.mode)
+    }
+
+    @Test
     fun aRepeatedRequestIsAnsweredOnce() {
         started(seconds = 5)
         run(1_000)

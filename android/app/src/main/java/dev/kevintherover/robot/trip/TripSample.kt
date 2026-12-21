@@ -20,6 +20,11 @@ data class TripSample(
     /** The wheels the operator asked for this second; 0 when nobody drives. */
     @SerialName("cmd_l") val cmdL: Int = 0,
     @SerialName("cmd_r") val cmdR: Int = 0,
+    /**
+     * The wheels turned at some point since the sample before, by the operator or Auto.
+     * Null in trips from an older app, which count as if they did.
+     */
+    val drove: Boolean? = null,
     /** From the board's `B <mV>` line. */
     @SerialName("motor_mv") val motorMv: Int? = null,
     @SerialName("phone_battery_pct") val phoneBatteryPct: Int? = null,

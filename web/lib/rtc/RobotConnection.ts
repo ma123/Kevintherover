@@ -253,6 +253,20 @@ export class RobotConnection {
     send();
   }
 
+  /** Pauses Auto when the page is hidden. The phone also pauses on its own once "watch" stops. */
+  pauseUnwatched(): void {
+    // Also while a start is still being asked: it may arrive after the page went away.
+    if (this.snapshot.auto?.mode !== "auto" && !this.autoId) return;
+    this.trace("page hidden, pausing Auto");
+    this.auto({ action: "pause" });
+  }
+
+  /** "Still here" goes out only while somebody can see the page. */
+  private sendWatch(): void {
+    if (typeof document !== "undefined" && document.hidden) return;
+    this.sendCommand({ t: "watch" });
+  }
+
   private endAutoAsk(result: ConnectionSnapshot["autoAsk"]): void {
     if (this.autoTimer) clearInterval(this.autoTimer);
     this.autoTimer = null;
@@ -267,9 +281,10 @@ export class RobotConnection {
     if (this.autoId && sample.id === this.autoId) this.endAutoAsk(null);
     this.publish({ auto: sample });
     if (sample.mode === "auto") {
-      // Also on every message, not only by the timer: a hidden tab's timers are slowed down.
-      this.sendCommand({ t: "watch" });
-      this.watchTimer ??= setInterval(() => this.sendCommand({ t: "watch" }), WATCH_MS);
+      // Only while the page is visible: a hidden page means nobody sees where he goes, and
+      // without "watch" the phone pauses him after 2 s even if the pause below is lost.
+      this.sendWatch();
+      this.watchTimer ??= setInterval(() => this.sendWatch(), WATCH_MS);
     } else {
       this.stopWatch();
     }
