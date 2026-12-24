@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { contactEmail } from "@/lib/site";
 import { socials } from "@/lib/social";
 

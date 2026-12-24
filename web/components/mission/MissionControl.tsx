@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setRobotMode, signOut } from "@/app/app/actions";
 import { SiteHeader } from "@/components/SiteHeader";

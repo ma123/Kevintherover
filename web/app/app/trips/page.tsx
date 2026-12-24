@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { MissionProgress } from "@/components/trips/MissionProgress";
 import { TripControls } from "@/components/trips/TripControls";

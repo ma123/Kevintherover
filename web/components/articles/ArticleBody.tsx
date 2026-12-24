@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import type { ReactNode } from "react";
 import type { Block } from "@/lib/articles";
 import { Figure } from "./Figure";
