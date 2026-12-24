@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { useId, useState } from "react";
 import { waitlistCode, waitlistMessages } from "@/lib/waitlist";
 

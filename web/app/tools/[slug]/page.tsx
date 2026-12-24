@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { notFound } from "next/navigation";
 import { Blocks, Inline } from "@/components/articles/ArticleBody";
 import { JsonLd } from "@/components/JsonLd";

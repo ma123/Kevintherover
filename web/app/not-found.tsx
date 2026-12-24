@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { Kevin } from "@/components/Kevin";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";

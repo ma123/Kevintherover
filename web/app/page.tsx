@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/shared/navigation/Link";
 import { JsonLd } from "@/components/JsonLd";
 import { Kevin } from "@/components/Kevin";
 import { SiteFooter } from "@/components/SiteFooter";
